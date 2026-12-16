@@ -24,6 +24,22 @@ de pruebas. Las actualizaciones del programa no sincronizan una base de Access.
 
 ## Para preparar la próxima versión
 
+Desde el portátil de desarrollo, una vez guardados y confirmados en Git los
+cambios revisados en `pre`, ejecutar en la raíz del proyecto
+
+```bash
+python3 scripts/publicar.py --publicar
+```
+
+Sin `--publicar` solo se diagnostica. El comando necesita Git por SSH, Python 3.11
+o posterior y Node 22.22.2. Comprueba las ramas, la última publicación y las pruebas,
+prepara el siguiente número si hace falta, confirma solamente los ocho archivos
+de versión, sube `pre` y espera su comprobación corta. Si pasa, promociona el mismo
+commit a `main` y muestra dónde seguir la compilación. Si se interrumpe, repetir
+el comando. Si ya está en `main` no creará otra versión.
+
+### Procedimiento manual equivalente
+
 1. Trabajar en `pre` y subir los cambios revisados. Una subida a `pre` comprueba
    tipos, compilación web, formato, lint y pruebas del publicador sin distribuir un EXE.
 2. Cuando se vaya a publicar, ejecutar una vez `npm run version:patch` en la raíz.
@@ -44,6 +60,14 @@ de pruebas. Las actualizaciones del programa no sincronizan una base de Access.
    Si el código de `main` ha avanzado, revisar el cambio antes de continuar.
    Para comprobar solo instalación y ventana o carga con datos ficticios, consultar
    `python scripts/recheck_windows.py --help`. La prueba manual nunca publica.
+
+Para comprobar el cambio de versión ya publicado, lanzar **Windows · comprobar
+actualización publicada** en Actions sobre `main`. El trabajo valida las firmas
+del canal, instala la versión previa en un usuario temporal y aplica el nuevo
+EXE con las opciones de actualización de NSIS. Comprueba un cliente y borrador
+ficticios, la copia y la reapertura del servicio. No recompila ni publica. La
+primera comparación con 0.9.1 depende de que su artefacto siga disponible en
+Actions. Las siguientes comparaciones usan las versiones firmadas de Releases.
 
 ## Recuperación y límites
 

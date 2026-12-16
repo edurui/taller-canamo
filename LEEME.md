@@ -1,6 +1,6 @@
 # Talleres El Cáñamo · Manual de uso
 
-Versión 0.9.2. Esta entrega es una edición de pruebas. **No debe utilizarse todavía
+Esta entrega es una edición de pruebas. **No debe utilizarse todavía
 para emitir facturas operativas.** Los requisitos externos y las pruebas ejecutadas
 se detallan en [estado verificado](docs/ESTADO-VERIFICADO.md).
 
@@ -10,11 +10,16 @@ La aplicación destinada al taller es de escritorio para Windows. El equipo del 
 final no necesita Python, Node, Rust ni Java. El instalador incluye los motores locales;
 puede necesitar Internet para instalar WebView2 si no existe en el equipo.
 
-Existe un candidato Windows x64 construido en el runner Windows el 04/11/2026.
-Consulta sus pruebas y límites en el [estado verificado](docs/ESTADO-VERIFICADO.md);
-la [guía Windows](docs/BUILD-WINDOWS.md) explica cómo comprobarlo. El instalador aún
-no tiene firma digital. No desactives las protecciones del sistema para omitir un
-problema de distribución.
+Usa el EXE de la [última versión](https://github.com/edurui/taller-canamo/releases/latest)
+con el usuario habitual del taller. El EXE no tiene firma de editor de Windows.
+Mantén las protecciones de Windows y comprueba la descarga ante cualquier aviso.
+
+Desde la versión 0.9.2, la aplicación comprueba las actualizaciones al abrir y
+cada seis horas. También puedes pulsar **Buscar actualizaciones** en
+**Configuración → Acerca del programa**. Si estás trabajando, elige **Más tarde**.
+Guarda los cambios antes de confirmar **Actualizar ahora → Descargar e instalar**.
+El programa comprueba la firma de la actualización y genera una copia local
+antes de cerrar. Déjalo terminar. Al volver a abrir, comprueba los datos.
 
 Al abrir por primera vez, configura el taller. **Cargar demostración** crea únicamente
 datos ficticios y solo está disponible con la base vacía. Usa una instalación de ensayo

@@ -1,5 +1,25 @@
 # Comprobaciones externas para la puesta en marcha
 
+## Actualizaciones desde 0.9.2
+
+Consultar [Actualizaciones](docs/ACTUALIZACIONES.md). Trabajar en `pre`. Una versión
+nueva en `main` se publica automáticamente tras pasar las pruebas de Windows.
+La actualización del histórico desde Access se realiza por separado y en local.
+
+## Próxima visita al taller · 16/12/2026
+
+Usar la [guía de visita](docs/VISITA-TALLER.md). Falta recibir el MDB del día.
+Mantener Access como único origen operativo y preparar la consulta en Windows
+con el EXE sin clientes y una copia cifrada aparte. La herramienta local
+`scripts/stage_access_visit.py` ensaya altas sobre una copia aislada, concilia lo
+incluido y verifica la restauración. Sin `--save` no conserva una copia del ensayo.
+Las identidades o matrículas dudosas no se sustituyen. No reutilizar el EXE
+privado de noviembre como actualización ni preparar el traslado definitivo ahora.
+
+La copia normal en otro PC deja bloqueada la numeración de todos los documentos.
+Trasladar la instancia y autorizar la emisión fiscal son pasos independientes.
+El cambio de plazo de adaptación de los usuarios no habilita esta compilación.
+
 Especificación principal: `PROMPT_MAESTRO_TALLER_CANAMO.md`. Consultar primero
 `docs/ESTADO-VERIFICADO.md`: allí consta qué versión de las pruebas/artefactos se ejecutó.
 La edición de desarrollo conserva sus avisos de prueba y no debe usarse para facturar

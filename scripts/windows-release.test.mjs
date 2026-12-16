@@ -5,7 +5,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { checkVersion, finish, stage, verifySignature, wantsBuild } from './windows-release.mjs';
+import {
+  checkVersion,
+  finish,
+  publish,
+  stage,
+  verifySignature,
+  wantsBuild,
+} from './windows-release.mjs';
 
 const version = '1.2.9';
 const file = 'Taller-Canamo-' + version + '-Windows-x64.exe';
@@ -196,4 +203,86 @@ test('stage rejects modified binaries, source drift, duplicate installers or fai
   candidate();
   write('package.json', { version: '1.2.10' });
   reject();
+});
+
+test('draft publication checks all digests, resumes an interruption and never replaces an EXE', (t) => {
+  const { key, signature } = signed();
+  repository(t, key);
+  write(join('output', file), data);
+  write(join('output', file + '.sig'), signature);
+  finish('output', version);
+  const commit = 'a'.repeat(40);
+  const environment = {
+    GITHUB_SHA: commit,
+    GITHUB_REPOSITORY: 'edurui/taller-canamo',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_EVENT_NAME: 'push',
+  };
+  for (const [name, value] of Object.entries(environment)) {
+    const old = process.env[name];
+    t.after(() => {
+      if (old === undefined) delete process.env[name];
+      else process.env[name] = old;
+    });
+    process.env[name] = value;
+  }
+  let record,
+    fail = true,
+    head = commit,
+    installerUploads = 0;
+  const invoke = (...args) => {
+    const [cmd, sub, tag, path] = args;
+    if (cmd === 'api') {
+      if (sub.endsWith('/commits/main')) return head;
+      if (args.includes('--paginate')) return record ? '42' : '';
+      if (sub === '-X' && tag === 'DELETE') {
+        assert(path.endsWith('/assets/2'));
+        record.assets = record.assets.filter((asset) => asset.id !== 2);
+        return '';
+      }
+      assert(sub.endsWith('/releases/42'));
+      return JSON.stringify(record);
+    }
+    assert.equal(cmd, 'release');
+    assert.equal(tag, 'v' + version);
+    if (sub === 'create') {
+      assert(args.includes('--draft'));
+      record = { draft: true, tag_name: tag, target_commitish: commit, assets: [] };
+    } else if (sub === 'upload') {
+      const name = path.split(/[\\/]/).at(-1);
+      if (name === file) installerUploads++;
+      if (name === 'latest.json' && fail) throw Error('interrupted');
+      record.assets.push({
+        name,
+        id: record.assets.length + 1,
+        digest: 'sha256:' + digest(readFileSync(path)),
+      });
+    } else {
+      assert.equal(sub, 'edit');
+      assert.equal(record.assets.length, 4);
+      assert(args.includes('--draft=false') && args.includes('--latest'));
+      record.draft = false;
+    }
+  };
+  const submit = () => publish('output', version, invoke);
+  process.env.GITHUB_REF = 'refs/heads/pre';
+  assert.throws(submit);
+  process.env.GITHUB_REF = 'refs/heads/main';
+  assert.throws(submit, /interrupted/);
+  assert.equal(record.assets.length, 2);
+  assert(record.draft);
+  head = 'b'.repeat(40);
+  assert.throws(submit, /avanzado/);
+  head = commit;
+  const exe = record.assets[0];
+  const saved = exe.digest;
+  exe.digest = 'invalid';
+  assert.throws(submit, /instalador diferente/);
+  exe.digest = saved;
+  record.assets[1].digest = 'incomplete';
+  fail = false;
+  submit();
+  assert.equal(installerUploads, 1);
+  assert.equal(record.draft, false);
+  assert.throws(submit, /publicada/);
 });

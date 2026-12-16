@@ -1,4 +1,44 @@
-# Estado verificado · 4 de noviembre de 2026
+# Estado verificado · 16 de diciembre de 2026
+
+## Actualizaciones firmadas desde 0.9.2
+
+La aplicación obtiene las versiones desde [Releases](https://github.com/edurui/taller-canamo/releases/latest).
+La versión inicial del actualizador procede del commit `c4f62e1`. Ver el
+[resultado de Windows y publicación](https://github.com/edurui/taller-canamo/actions/runs/49850598062)
+y el [procedimiento](ACTUALIZACIONES.md). Mantener la 0.9.1 como antecedente de
+instalación manual. Solo la 0.9.2 y las posteriores comprueban las actualizaciones.
+
+El entorno local aislado completó 913 casos Python y 172 recorridos de navegador
+del commit. La interfaz se comprobó con un puente nativo simulado, sin descargar
+software en el ordenador del taller. El usuario debe confirmar la actualización.
+La edición sigue limitada a consulta y pruebas. El cambio de versión no activa
+facturación real ni introduce datos de clientes.
+
+## Visita al taller · consulta antes del cambio
+
+**Versión anterior 0.9.1 de Windows x64 verificada el 16/12.** El segundo intento de `49839049244`
+superó las baterías, instalación y ventana Tauri. La comprobación `49847654792`
+reutilizó el instalador en 3 min 12 s y conservó los datos ficticios al reinstalar.
+EXE de ensayo sin firma de editor, SHA-256
+`141c0b0bf581c8bc1cfe0fd83544671e32f977bf5fe78c41d067d842932633d1`.
+
+Usar la [guía de visita](VISITA-TALLER.md) y el
+[informe del 16/12](../reports/VISITA-2026-12-16.md). El EXE de consulta va
+sin datos. Llevar por separado la copia cifrada que se prepare al recibir
+el MDB actualizado con Access cerrado. El instalador privado descrito en
+noviembre contiene datos antiguos y legibles. No usarlo para actualizar.
+
+El ensayo aislado sobre el MDB del 27/10 no produjo duplicados ni cambios
+en los originales. Revisar con el titular los cambios de identidad, las matrículas
+en conflicto y las facturas afectadas. Se conservan las referencias dudosas.
+
+**Mantener Access como único sistema operativo de facturación.** Una copia
+restaurada normalmente en otro PC bloquea la numeración. El traslado definitivo
+y la habilitación fiscal son trámites independientes. Falta recibir y conciliar
+la base actual, verificar el PC y la impresora, confirmar los datos fiscales y la
+serie, y completar las pruebas y documentación de la versión con el certificado.
+
+## Antecedentes · 4 de noviembre de 2026
 
 ## Entrega privada con datos y manual · instalación comprobada
 

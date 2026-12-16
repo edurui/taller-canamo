@@ -1,4 +1,24 @@
-# Registro de trabajo · actualizado el 04/11/2026
+# Registro de trabajo · actualizado el 16/12/2026
+
+## Actualizador 0.9.2 · 16/12/2026
+
+Firma de actualizaciones vinculada a la versión, copia cifrada previa y cierre
+seguro. `pre` verifica los cambios y `main` publica una versión nueva si supera
+las comprobaciones de Windows. Ver [Actualizaciones](ACTUALIZACIONES.md).
+En el portátil se verificó la transición de datos de un cliente y borrador
+sintéticos entre los servicios Python 0.9.1 y 0.9.2.
+
+## Visita al taller · 16/12/2026
+
+Windows `49839049244` correcto en el segundo intento. La verificación adicional
+`49847654792` tardó 3 min 12 s, sin recompilar. Archivo y binarios comprobados.
+
+Nuevo ensayo local de actualización y recuperación cifrada sin alterar los
+originales. Reserva de referencias incompletas y protección de identidades.
+Las 53 pruebas dirigidas de las herramientas pasaron. Comando para repetir
+solo instalación y ventana o carga y reinstalación sobre un build completo.
+Ver [pruebas y límites](../reports/VISITA-2026-12-16.md) y
+[procedimiento para el MDB del día](VISITA-TALLER.md).
 
 ## Entrega privada con datos · 04/11/2026
 

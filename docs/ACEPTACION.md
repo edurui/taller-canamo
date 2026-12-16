@@ -2,6 +2,35 @@
 
 Estos criterios no son una declaración de que ya se cumplan. Ver `ESTADO-VERIFICADO.md`.
 
+## Actualizaciones firmadas · 0.9.2
+
+- [x] Buscar al abrir, periódicamente y desde Configuración. Aplazar sin interrumpir.
+- [x] Firma de archivo y versión. Rechazo de manipulaciones y versiones anteriores en pruebas.
+- [x] Copia cifrada de seguridad y validación previa. Bloqueo durante operaciones pendientes.
+- [x] Separar pruebas rápidas, compilación y publicación para poder retomar esta última.
+- [ ] Hacer la primera actualización iniciada desde el aviso de 0.9.2 hacia
+  una versión posterior firmada cuando exista dicha versión.
+- [ ] Confirmar funcionamiento en el equipo y con la impresora del taller.
+
+## Visita y actualización del histórico · 16/12/2026
+
+- [x] Windows Server 2025 x64 con instalación, servicio y ventana real.
+  [Segundo intento](https://github.com/edurui/taller-canamo/actions/runs/49839049244/attempts/2)
+  con 877 casos Python, 166 de navegador y 16 Rust superados.
+- [x] [Carga inicial y reinstalación con datos ficticios](https://github.com/edurui/taller-canamo/actions/runs/49847654792)
+  con el mismo EXE y sin recompilar. Verificadas las huellas y 206 entradas.
+- [x] Diagnóstico completo y ensayo en directorios temporales con el MDB conocido.
+  Las referencias pendientes se conservan aparte. El segundo análisis no añade duplicados.
+- [x] Restauración local de copia cifrada, revisión de 33 tablas, recursos,
+  auditoría, conservación del origen y bloqueo de numeración en otro equipo.
+- [ ] Recibir el MDB vigente con Access cerrado, revisar novedades con el titular
+  y conciliar la selección antes de guardar una copia cifrada de consulta.
+- [ ] Comprobar usuario de Windows, apertura, histórico, salida, reinicio e impresora del taller.
+- [ ] Antes de sustituir Access, validar identidad, última serie y número, expediente
+  y pruebas fiscales, y coordinar el traslado a un único equipo.
+
+Procedimiento en [Visita al taller](VISITA-TALLER.md).
+
 ## Instalador con datos y manual · 04/11/2026
 
 - [x] EXE privado con carga inicial automática y manual de todos los menús con índice pulsable.

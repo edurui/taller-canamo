@@ -3,10 +3,22 @@
 Aplicación local de escritorio para un taller: **buscar cliente o matrícula → factura → imprimir**.
 React + TypeScript + Tauri 2 + servicio Python + SQLite. Sin nube ni suscripción obligatoria.
 
-**Versión 0.9.1 de desarrollo. Emisión de prueba; no apta todavía para facturación operativa.**
+**Edición de consulta y pruebas. La emisión fiscal real sigue bloqueada.**
+
+[Descargar la última versión de Windows](https://github.com/edurui/taller-canamo/releases/latest)
+· [Cómo preparar una actualización](docs/ACTUALIZACIONES.md)
+
+La rama `pre` ejecuta las comprobaciones rápidas. Al integrar una versión nueva en
+`main`, Actions compila el EXE sin datos, lo prueba en Windows, lo firma para el
+actualizador y lo publica. Un cambio de datos de Access no requiere publicar.
 La especificación principal es [PROMPT_MAESTRO_TALLER_CANAMO.md](PROMPT_MAESTRO_TALLER_CANAMO.md).
 El [estado verificado](docs/ESTADO-VERIFICADO.md) y [registro de trabajo](docs/PROGRESO.md)
 distinguen resultados ejecutados, desarrollo y dependencias externas.
+
+Para instalar una copia de consulta en el taller, véase la
+[guía de visita y actualización desde Access](docs/VISITA-TALLER.md).
+Mantener separados el EXE sin datos y la copia cifrada preparada ese día.
+El instalador privado de noviembre contiene datos de octubre y no sincroniza las altas.
 
 ## Preparación local
 
@@ -102,9 +114,8 @@ motores y dependencias se reconstruyen con los locks y scripts incluidos.
 PREPARAR-WINDOWS.cmd instala desde locks y comprueba el entorno de desarrollo.
 scripts/build_desktop.py prepara servicio y artefactos Tauri.
 ABRIR-PREVISUALIZACION.cmd sirve para desarrollo. El cliente final no deberá instalar
-Node, Python ni Rust. Hay un instalador de ensayo del 27/10 generado en GitHub Actions,
-pero la revisión del 04/11 exige reconstruirlo con dependencias corregidas y completar
-la prueba de su ventana instalada. [Estado de entrega](reports/REVISION-ENTREGA-2026-11-04.md).
+Node, Python ni Rust. Para consultar las pruebas del candidato y las limitaciones
+vigentes, ver el [estado verificado](docs/ESTADO-VERIFICADO.md).
 
 ## Documentación y datos
 

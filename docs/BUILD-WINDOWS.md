@@ -1,5 +1,45 @@
 # Construir, instalar y comprobar Windows
 
+Para publicar, seguir [Actualizaciones](ACTUALIZACIONES.md). La comprobación de
+`pre` y la publicación desde `main` son automáticas. Los lanzamientos manuales
+siguen disponibles para diagnosticar sin publicar.
+
+## Repetir solo la comprobación pendiente · 16/12/2026
+
+Si solo se actualiza el MDB, usar [el ensayo local](VISITA-TALLER.md). No hace falta
+construir ni ejecutar Actions por un cambio de datos. No enviar el MDB a GitHub.
+
+Para comprobar un EXE conservado, situarse en la raíz del proyecto con GitHub CLI
+autenticado en la cuenta con permisos de Actions. Usar el ID de la construcción
+completa, incluso si falló al instalar o abrir la ventana. Desde el portátil de
+preparación, elegir una sola de estas comprobaciones previas.
+
+```bash
+.venv/bin/python -B scripts/recheck_windows.py 49850598062 ventana
+.venv/bin/python -B scripts/recheck_windows.py 49850598062 datos
+```
+
+- `ventana` instala, comprueba los binarios y abre Tauri con WebView2.
+- `datos` prueba la carga de datos ficticios, la conservación al reinstalar y dos rechazos.
+- Sin `--launch` solo se consultan los metadatos. Añadir `--launch` al final de la
+  línea elegida para pedir esa comprobación en la rama publicada. Las pruebas
+  remotas usan el código publicado, nunca los cambios locales sin subir.
+
+El comando siempre indica el ID y el SHA completo del build conservado. El workflow
+omite la construcción y vuelve a comprobar informes y huellas antes de instalar.
+El artefacto de Actions caduca a los 14 días. Si está caducado o faltan pruebas
+obligatorias, se detiene sin iniciar una construcción completa por su cuenta.
+
+Si falla antes de tener EXE, leer la traza y aislar primero el caso. Por ejemplo,
+con las dependencias y la interfaz compilada en el entorno local de pruebas,
+`npx playwright test e2e/backup-streaming.spec.ts:13 --workers=1 --retries=0`
+ejecuta solo el ensayo de la copia cifrada. Para Python usar
+`.venv/bin/python -m pytest -x ruta_del_test.py::nombre_del_caso`.
+Un resultado aislado sirve para el diagnóstico. Solo una batería completa correcta
+puede acompañar al siguiente instalador. Evitar «Re-run all jobs».
+
+## Antecedentes · noviembre de 2026
+
 Revisión inicial 2026-11-04: hacía falta una nueva construcción Windows. El instalador
 del 27/10 está conservado, pero no incorpora las correcciones de dependencias ni
 su manifiesto cubre todos los recursos. Su prueba de ventana quedó fallida.
@@ -217,9 +257,9 @@ no se instalaron globalmente. El informe documenta las variables de compilación
 receptores `xdg-open` y `lpr`. Verifica botones/IPC/parser/caché/errores, sin abrir un lector,
 un navegador ni enviar trabajos a una impresora. La captura muestra el visor PDF real del WebView.
 
-## Workflow preparado
+## Comprobación manual
 
-`.github/workflows/windows-build.yml` es manual, usa acciones fijadas por SHA y los locks,
+La ruta manual de `.github/workflows/windows-build.yml` usa acciones fijadas por SHA y los locks,
 compila, instala/diagnostica y ejecuta el smoke de escritorio con WebView2. No publica releases.
 Se ha ejecutado en el repositorio existente: `40579253295` generó e instaló el candidato
 de `10bb937`, con 819 pytest y 166 E2E correctas. La conexión WebDriver a la ventana
@@ -229,14 +269,15 @@ con manifiesto de entradas v2, hashes y baterías completas. Comprueba casos rea
 del informe, sin fijar una cifra histórica de tests ni aceptar omisiones/reintentos.
 Rechaza el instalador del 27/10 y cualquier entrada de ejecución distinta o ausente;
 no sirve para atribuir correcciones nuevas a bytes antiguos. No publica una release.
-El candidato actual de `0e4b4d0` se construyó en `41802145854`: 843 Python,
-166 E2E y 16 Rust correctos. Para retomar instalación/UI sin reconstrucción, ejecutar
-el workflow registrado `windows-build.yml` sobre la rama de correcciones con:
+El candidato de noviembre de `0e4b4d0` se construyó en `41802145854` con 843 Python,
+166 E2E y 16 Rust correctos. Aquel artefacto remoto ya ha caducado. Para el candidato
+de diciembre, las entradas equivalentes de `windows-build.yml` son
 
 ```text
 release_candidate=true
-build_run_id=41802145854
-build_source_sha=0e4b4d05a5ec497d1a090fce0b7edfb4cb21c61b
+build_run_id=49850598062
+build_source_sha=c4f62e1aac6b55117f39991e3e3e1d5bc3470a73
+initial_data=false
 ```
 
 Esos inputs omiten el job `build` y llaman a `windows-verify-installer.yml`.
@@ -247,7 +288,7 @@ bytes con el hash staged; conserva también el hash real del archivo instalado.
 Los nueve controles positivos/negativos del verificador se ejecutan antes de
 construir o instalar. Cualquier cambio en las entradas de ejecución invalida la
 reutilización y exige un build nuevo. No usar «re-run all jobs» para reanudar esta fase.
-Estado actual: `../reports/REANUDACION-WINDOWS-2026-11-04.md`. Ninguna prueba envía
+Consultar el [estado verificado](ESTADO-VERIFICADO.md). Ninguna prueba envía
 facturas a AEAT.
 
 ## Fuentes oficiales consultadas el 2026-09-23

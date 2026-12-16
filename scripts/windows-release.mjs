@@ -13,7 +13,6 @@ const base = 'https://github.com/' + slug + '/releases';
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const cli = (...args) => execFileSync('gh', args, { encoding: 'utf8' }).trim();
-const gh = (...args) => cli('release', ...args, '--repo', slug);
 const version = () => json('package.json').version;
 const exeName = (v) => 'Taller-Canamo-' + v + '-Windows-x64.exe';
 
@@ -155,7 +154,8 @@ export function finish(folder, v) {
   writeFileSync(join(folder, 'SHA256SUMS.txt'), sha(file) + '  ' + filename + '\n');
 }
 
-function publish(folder, v) {
+export function publish(folder, v, run = cli) {
+  const gh = (...args) => run('release', ...args, '--repo', slug);
   const tag = 'v' + v;
   const commit = process.env.GITHUB_SHA;
   assert.match(commit, /^[0-9a-f]{40}$/);
@@ -164,18 +164,26 @@ function publish(folder, v) {
   assert.equal(process.env.GITHUB_EVENT_NAME, 'push');
   const assets = [exeName(v), exeName(v) + '.sig', 'latest.json', 'SHA256SUMS.txt'];
   assert.deepEqual(readdirSync(folder).sort(), [...assets].sort());
-  const release = () => {
-    const item = JSON.parse(cli('api', 'repos/' + slug + '/releases?per_page=100')).find(
-      (r) => r.tag_name === tag,
+  assert.match(v, semver);
+  const releases = 'repos/' + slug + '/releases';
+  const findId = () =>
+    run(
+      'api',
+      releases + '?per_page=100',
+      '--paginate',
+      '--jq',
+      '.[] | select(.tag_name=="' + tag + '") | .id',
     );
-    assert(item, 'No se encontró el borrador de la versión');
+  let releaseId = findId();
+  const release = () => {
+    assert.match(releaseId, /^[1-9]\d*$/, 'Falta un borrador único de esta versión.');
+    const item = JSON.parse(run('api', releases + '/' + releaseId));
+    assert.equal(item.tag_name, tag);
     return { isDraft: item.draft, targetCommitish: item.target_commitish, assets: item.assets };
   };
-  const live = () => cli('api', 'repos/' + slug + '/commits/main', '--jq', '.sha');
+  const live = () => run('api', 'repos/' + slug + '/commits/main', '--jq', '.sha');
   assert.equal(live(), commit, 'main ha avanzado, se cancela la publicación');
-  const entries = JSON.parse(gh('list', '--limit', '100', '--json', 'tagName,isDraft'));
-  const previous = entries.find((x) => x.tagName === tag);
-  if (!previous) {
+  if (!releaseId) {
     gh(
       'create',
       tag,
@@ -187,6 +195,7 @@ function publish(folder, v) {
       '--notes',
       'Edición de consulta y pruebas. Sin datos del taller ni emisión fiscal real. Cierra la aplicación antes de instalar manualmente. El actualizador comprueba la firma y la versión.',
     );
+    releaseId = findId();
   } else {
     const existing = release();
     assert(
@@ -198,9 +207,18 @@ function publish(folder, v) {
   for (const name of assets) {
     const info = release();
     assert(info.isDraft && info.targetCommitish === commit);
-    if (info.assets.find((a) => a.name === name)?.digest === 'sha256:' + sha(join(folder, name)))
-      continue;
-    gh('upload', tag, join(folder, name), '--clobber');
+    const uploaded = info.assets.find((a) => a.name === name);
+    if (uploaded?.digest === 'sha256:' + sha(join(folder, name))) continue;
+    if (uploaded) {
+      // Only a retry of the same draft may replace regenerated metadata.
+      assert(
+        !name.endsWith('.exe') || uploaded.state === 'starter',
+        'El borrador ya contiene un instalador diferente.',
+      );
+      assert(Number.isSafeInteger(uploaded.id));
+      run('api', '-X', 'DELETE', releases + '/assets/' + uploaded.id);
+    }
+    gh('upload', tag, join(folder, name));
   }
   const done = release();
   assert(done.isDraft && done.targetCommitish === commit && done.assets.length === assets.length);
