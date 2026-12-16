@@ -234,7 +234,13 @@ test('draft publication checks all digests, resumes an interruption and never re
     const [cmd, sub, tag, path] = args;
     if (cmd === 'api') {
       if (sub.endsWith('/commits/main')) return head;
-      if (args.includes('--paginate')) return record ? '42' : '';
+      if (args.includes('--paginate')) return record?.assets.length ? '42' : '';
+      if (sub.endsWith('/releases') && path === 'POST') {
+        assert(args.includes('draft=true') && args.includes('tag_name=v' + version));
+        assert(args.includes('target_commitish=' + commit) && args.includes('.id'));
+        record = { draft: true, tag_name: 'v' + version, target_commitish: commit, assets: [] };
+        return '42';
+      }
       if (sub === '-X' && tag === 'DELETE') {
         assert(path.endsWith('/assets/2'));
         record.assets = record.assets.filter((asset) => asset.id !== 2);
@@ -245,10 +251,7 @@ test('draft publication checks all digests, resumes an interruption and never re
     }
     assert.equal(cmd, 'release');
     assert.equal(tag, 'v' + version);
-    if (sub === 'create') {
-      assert(args.includes('--draft'));
-      record = { draft: true, tag_name: tag, target_commitish: commit, assets: [] };
-    } else if (sub === 'upload') {
+    if (sub === 'upload') {
       const name = path.split(/[\\/]/).at(-1);
       if (name === file) installerUploads++;
       if (name === 'latest.json' && fail) throw Error('interrupted');

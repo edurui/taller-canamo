@@ -184,18 +184,26 @@ export function publish(folder, v, run = cli) {
   const live = () => run('api', 'repos/' + slug + '/commits/main', '--jq', '.sha');
   assert.equal(live(), commit, 'main ha avanzado, se cancela la publicación');
   if (!releaseId) {
-    gh(
-      'create',
-      tag,
-      '--target',
-      commit,
-      '--draft',
-      '--title',
-      'Talleres El Cáñamo ' + v + ' · Windows x64 (ensayo)',
-      '--notes',
-      'Edición de consulta y pruebas. Sin datos del taller ni emisión fiscal real. Cierra la aplicación antes de instalar manualmente. El actualizador comprueba la firma y la versión.',
+    // The releases list may still be cached just after creation. Read the ID
+    // returned by GitHub instead of rediscovering the new draft in that list.
+    releaseId = run(
+      'api',
+      releases,
+      '--method',
+      'POST',
+      '-f',
+      'tag_name=' + tag,
+      '-f',
+      'target_commitish=' + commit,
+      '-F',
+      'draft=true',
+      '-f',
+      'name=Talleres El Cáñamo ' + v + ' · Windows x64 (ensayo)',
+      '-f',
+      'body=Edición de consulta y pruebas. Sin datos del taller ni emisión fiscal real. Cierra la aplicación antes de instalar manualmente. El actualizador comprueba la firma y la versión.',
+      '--jq',
+      '.id',
     );
-    releaseId = findId();
   } else {
     const existing = release();
     assert(
@@ -220,7 +228,17 @@ export function publish(folder, v, run = cli) {
     }
     gh('upload', tag, join(folder, name));
   }
-  const done = release();
+  let done = release();
+  for (
+    let n = 0;
+    n < 4 &&
+    done.isDraft &&
+    (done.assets.length < assets.length || done.assets.some((a) => !a.digest));
+    n++
+  ) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (n + 1));
+    done = release();
+  }
   assert(done.isDraft && done.targetCommitish === commit && done.assets.length === assets.length);
   for (const name of assets)
     assert.equal(
