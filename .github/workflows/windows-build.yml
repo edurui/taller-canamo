@@ -1,5 +1,7 @@
-name: Build and verify Windows development installer (manual)
+name: Windows · comprobar y publicar
 on:
+  push:
+    branches: [pre, main]
   workflow_dispatch:
     inputs:
       release_candidate:
@@ -23,15 +25,48 @@ permissions:
   contents: read
   actions: read
 jobs:
+  plan:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.2'
+          cache: npm
+      - name: Validate release version, signing tests and previous tags
+        id: version
+        run: |
+          node --test scripts/windows-release.test.mjs
+          node scripts/windows-release.mjs plan >> "$GITHUB_OUTPUT"
+      - name: Quick checks without creating an installer
+        if: github.ref == 'refs/heads/pre' || steps.version.outputs.build != 'true'
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck:e2e
+          npm run build
+          npm run lint
+          npm run format:check
   verify-preserved:
-    if: inputs.build_run_id != '' || inputs.build_source_sha != ''
+    if: github.event_name == 'workflow_dispatch' && (inputs.build_run_id != '' || inputs.build_source_sha != '')
     uses: ./.github/workflows/windows-verify-installer.yml
     with:
       build_run_id: ${{ inputs.build_run_id }}
       build_source_sha: ${{ inputs.build_source_sha }}
       initial_data: ${{ inputs.initial_data }}
   build:
-    if: inputs.build_run_id == '' && inputs.build_source_sha == ''
+    needs: plan
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'workflow_dispatch' && inputs.build_run_id == '' && inputs.build_source_sha == '') ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && needs.plan.outputs.build == 'true')
+      )
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -109,7 +144,7 @@ jobs:
         shell: pwsh
         run: |
           $canamoBuildArguments = @('scripts/build_desktop.py')
-          if ('${{ inputs.release_candidate }}' -eq 'true') { $canamoBuildArguments += '--release-candidate' }
+          if ('${{ github.event_name == 'push' || inputs.release_candidate }}' -eq 'true') { $canamoBuildArguments += '--release-candidate' }
           & .\.venv\Scripts\python.exe @canamoBuildArguments
       - name: Install under a user path and verify bundled service
         shell: pwsh
@@ -136,7 +171,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: taller-canamo-windows-${{ inputs.release_candidate && 'candidate' || 'development' }}
+          name: taller-canamo-windows-${{ (github.event_name == 'push' || inputs.release_candidate) && 'candidate' || 'development' }}
           path: |
             src-tauri/target/release/bundle/nsis/*-setup.exe
             reports/windows-*.json
@@ -150,3 +185,41 @@ jobs:
             docs/BUILD-WINDOWS.md
           if-no-files-found: error
           retention-days: 14
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    environment: windows-releases
+    concurrency: windows-release-publication
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.22.2'
+          cache: npm
+      - name: Fetch the verified installer from this run only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name taller-canamo-windows-candidate --dir candidate
+          node scripts/windows-release.mjs stage
+          npm ci --ignore-scripts
+      - name: Sign the installer and bind its version
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          version="$(node scripts/windows-release.mjs version)"
+          node_modules/.bin/tauri signer sign --app-version "$version" release-files/*.exe > /dev/null
+      - name: Verify the signature and generate latest.json
+        run: node scripts/windows-release.mjs finish
+      - name: Publish only after all four uploaded files match
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/windows-release.mjs publish

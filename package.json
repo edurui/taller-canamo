@@ -1,6 +1,6 @@
 {
   "name": "taller-canamo",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -19,6 +19,7 @@
     "preview": "python scripts/run_preview.py",
     "test": "python -m pytest",
     "tauri": "tauri",
+    "version:patch": "node scripts/windows-release.mjs bump",
     "desktop:build": "python scripts/build_desktop.py"
   },
   "overrides": {

@@ -3,6 +3,7 @@
 import base64
 import re
 import sqlite3
+import threading
 from datetime import datetime, timedelta
 from .db import Database
 from .settings import Settings
@@ -48,6 +49,8 @@ class App:
         self.reporting = Reporting(self.db, self.settings, self.backups)
         self.imports = Imports(self.db, self.contacts, self.backups)
         self.fiscal.recover_interrupted()
+        self._maintenance = threading.Lock()
+        self._update_ready = False
         self.actions = {
             "bootstrap": self.bootstrap,
             "dashboard": self.dashboard,
@@ -181,6 +184,7 @@ class App:
             "b2b.export": self.b2b.export,
             "b2b.check": self.b2b.check,
             "demo.load": self.seed_demo,
+            "app.prepare_update": self.prepare_update,
             "app.shutdown": self.shutdown,
             "background.tick": self.tick,
             "reports": self.reports,
@@ -207,6 +211,10 @@ class App:
             ):
                 return self.actions[action](**(params or {}))
             with self.db.lock:
+                # The desktop serializes preparation and shutdown. If an update
+                # is cancelled and work resumes, never skip the next close backup.
+                if action not in ("app.prepare_update", "app.shutdown", "background.tick"):
+                    self._update_ready = False
                 require(
                     action in ("backup.recovery_status", "app.shutdown")
                     or not (self.db.root / ".restore-journal.json").exists(),
@@ -368,6 +376,18 @@ class App:
         }
 
     def tick(self):
+        # A foreground tick may already hold db.lock while a background tick
+        # needs it. Never wait for the other worker with a lock held.
+        if not self._maintenance.acquire(blocking=False):
+            return {"notifications": []}
+        try:
+            if self._update_ready:
+                return {"notifications": []}
+            return self._tick()
+        finally:
+            self._maintenance.release()
+
+    def _tick(self):
         result = {"notifications": self.agenda.notifications(True)}
         try:
             result["backup"] = self.backups.automatic()
@@ -385,8 +405,28 @@ class App:
                 result["fiscal"] = {"status": "blocked", "code": exc.code, "message": str(exc)}
         return result
 
+    def prepare_update(self):
+        with self.db.lock:
+            require(
+                self._maintenance.acquire(blocking=False),
+                "Hay una tarea de mantenimiento en curso. Reintenta en unos instantes.",
+                "update_busy",
+            )
+            try:
+                self._update_ready = False
+                require(
+                    not self.fiscal.send_lock.locked() and not self.assistance.busy(),
+                    "Espera a que termine el envío o la asistencia antes de actualizar.",
+                    "update_busy",
+                )
+                self.backups.before_update()
+                self._update_ready = True
+                return {"ready": True}
+            finally:
+                self._maintenance.release()
+
     def shutdown(self):
-        if self.settings.get()["backup"]["on_close"]:
+        if not self._update_ready and self.settings.get()["backup"]["on_close"]:
             self.backups.automatic(force=True)
         return {"ok": True}
 

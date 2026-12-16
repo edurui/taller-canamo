@@ -44,6 +44,7 @@ fn action_timeout(action: &str) -> Duration {
         | "import.run"
         | "import.execute"
         | "import.rollback"
+        | "app.prepare_update"
         | "app.shutdown" => ARCHIVE_TIMEOUT,
         _ => RPC_TIMEOUT,
     }
@@ -229,6 +230,55 @@ impl Backend {
                 Err(UNAVAILABLE.into())
             }
         }
+    }
+
+    /// Called only under the desktop's exclusive update lease.
+    pub fn prepare_update(&self) -> Result<(), String> {
+        let failure = "No se ha podido crear y comprobar la copia de seguridad. Se ha cancelado la actualización. Revisa el espacio disponible y las copias.";
+        let reply = self
+            .call("app.prepare_update".into(), json!({}))
+            .map_err(|_| failure)?;
+        // Only these business errors contain explicit, safe advice for the user.
+        if reply["ok"] == false
+            && matches!(
+                reply["error"]["code"].as_str(),
+                Some(
+                    "update_busy"
+                        | "update_blocked"
+                        | "update_backup_failed"
+                        | "restore_busy"
+                        | "restore_recovery_pending"
+                )
+            )
+        {
+            return Err(reply["error"]["message"]
+                .as_str()
+                .unwrap_or(failure)
+                .to_owned());
+        }
+        if reply["ok"] != true || reply["result"]["ready"] != true || !self.is_running() {
+            return Err(failure.into());
+        }
+        Ok(())
+    }
+
+    /// Unlike a normal exit, installation requires a clean child exit as well
+    /// as the shutdown acknowledgement. Never install after a forced stop.
+    pub fn shutdown_for_update(&self) -> Result<(), String> {
+        let failure = "No se pudo cerrar el servicio de forma segura. No se ha actualizado.";
+        self.shutdown().map_err(|_| failure)?;
+        if self.state.load(Ordering::SeqCst) != STOPPED
+            || !self
+                .child
+                .lock()
+                .map_err(|_| failure)?
+                .child
+                .wait()
+                .is_ok_and(|status| status.success())
+        {
+            return Err(failure.into());
+        }
+        Ok(())
     }
 
     /// Ask Python to finish its backup and return a positive acknowledgement.
@@ -481,6 +531,30 @@ mod tests {
             .try_wait()
             .unwrap()
             .is_some());
+    }
+
+    #[test]
+    fn update_requires_backup_receipt_and_successful_exit() {
+        assert_eq!(action_timeout("app.prepare_update"), ARCHIVE_TIMEOUT);
+        let source = r#"
+import sys, json
+for line in sys.stdin:
+    r = json.loads(line)
+    assert r['params'] == {}
+    if r['action'] == 'app.shutdown':
+        assert r['id'] == 3
+        print(json.dumps({'id': 3, 'ok': True}), flush=True)
+        sys.exit(EXIT_CODE)
+    assert r['action'] == 'app.prepare_update'
+    print(json.dumps({'id': r['id'], 'ok': True, 'result': {'ready': r['id'] == 2}}), flush=True)
+"#;
+        for exit in ["0", "1"] {
+            let backend = stub(&source.replace("EXIT_CODE", exit));
+            assert!(backend.prepare_update().is_err());
+            assert!(backend.is_running());
+            backend.prepare_update().unwrap();
+            assert_eq!(backend.shutdown_for_update().is_ok(), exit == "0");
+        }
     }
 
     #[test]

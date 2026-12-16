@@ -1,0 +1,62 @@
+# Publicar una actualización de Windows
+
+La versión 0.9.2 incorpora el actualizador para Windows x64 de ensayo.
+El equipo que aún tenga la 0.9.1 necesita una última instalación manual.
+Mantener la cuenta, el identificador de Tauri y la ruta de instalación. Conservar
+una copia externa cifrada y comprobada. Cerrar el programa desde la bandeja.
+El instalador independiente solo contiene la aplicación. Nunca cargar la base de
+datos en el repositorio ni publicarla en una release.
+
+## Para el taller
+
+Al abrir el programa y cada seis horas se busca la última versión por HTTPS.
+La consulta puede fallar sin impedir el trabajo local. En Configuración, dentro de
+Acerca del programa, se puede comprobar la versión a mano. Si llega una nueva
+versión, guardar los cambios y elegir Actualizar ahora o Más tarde. Al confirmar,
+el programa descarga el instalador, comprueba su firma y versión, prepara una
+copia cifrada local, comprueba su restauración y cierra antes de instalar.
+Dejar terminar el asistente y comprobar la versión y los datos al volver a abrir.
+
+La firma del actualizador es independiente de la firma de editor de Windows.
+Las instalaciones con actividad fiscal de producción o con operaciones que no
+se pueden interrumpir deben revisarse por separado. Esta edición continúa siendo
+de pruebas. Las actualizaciones del programa no sincronizan una base de Access.
+
+## Para preparar la próxima versión
+
+1. Trabajar en `pre` y subir los cambios revisados. Una subida a `pre` comprueba
+   tipos, compilación web, formato, lint y pruebas del publicador sin distribuir un EXE.
+2. Cuando se vaya a publicar, ejecutar una vez `npm run version:patch` en la raíz.
+   Revisar y confirmar los cambios de versión de Node, Rust, Tauri y Python. Subir
+   `pre` y esperar su comprobación. No incluir materiales locales de la visita.
+3. Integrar en `main` mediante el procedimiento habitual. Con ramas alineadas
+   se puede usar `git switch main`, `git merge --ff-only pre` y `git push origin main`.
+   Cada versión mayor que las etiquetas publicadas pasa por Windows. Una versión
+   repetida solo ejecuta las comprobaciones rápidas. No reutilizar un número para
+   distribuir un cambio. Un lanzamiento manual de Actions no publica.
+4. Revisar los trabajos de compilación y publicación. El entorno `windows-releases`
+   restringido a la rama `main` proporciona los secretos de firma solo al firmar.
+   El trabajo verifica el EXE probado, la firma y la versión. Solo publica el EXE,
+   su firma, la suma SHA-256 y el manifiesto tras contrastar sus huellas en el
+   borrador. Las etiquetas siguen el formato `vX.Y.Z`.
+5. Si solo falla la publicación, reintentar los trabajos fallidos de la misma
+   ejecución. Un borrador del mismo commit permite continuar con el EXE ya probado.
+   Si el código de `main` ha avanzado, revisar el cambio antes de continuar.
+   Para comprobar solo instalación y ventana o carga con datos ficticios, consultar
+   `python scripts/recheck_windows.py --help`. La prueba manual nunca publica.
+
+## Recuperación y límites
+
+Las copias `backups/pre-update-*.canamo` usan la contraseña de las copias automáticas
+si existe. En otro caso usan una clave protegida por Windows para el mismo usuario
+y equipo. Para recuperarlas en ese perfil se puede dejar la contraseña vacía.
+Conservar también una copia externa con contraseña propia, guardada aparte. Evitar
+restaurar sobre trabajo posterior. Ante un problema, cerrar, conservar el estado
+del equipo, revisar versión y esquema y ensayar la recuperación en un entorno
+aparte. Una corrección publicada debe tener un número superior.
+
+Guardar una copia segura e independiente de la clave de firma y de su contraseña.
+La clave de actualización es distinta del certificado fiscal. Si se pierde sin
+posibilidad de firmar con la clave previa, la sustitución exigirá distribución
+manual por un canal de confianza. Mantener el acceso a `main` y al entorno de
+publicación limitado a responsables del proyecto.

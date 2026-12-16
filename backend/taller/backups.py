@@ -660,7 +660,99 @@ class Backups:
     def create(self, password="", automatic=False):
         return self._create(password, automatic)
 
-    def _create(self, password="", automatic=False, transfer=None, backup_name=None, export=True):
+    def _update_password(self, *, create=False):
+        """Local fallback bound to this Windows user. Never changes the user's portable key."""
+        secure = self.db.root / "secure"
+        secret = secure / "pre-update-password.dpapi"
+        require(
+            not secure.is_symlink() and secure.resolve() == secure and not secret.is_symlink(),
+            "Revisa la carpeta protegida de las copias de actualización.",
+        )
+        if not secret.exists():
+            if not create:
+                return ""
+            private_directory(str(secure))
+            _atomic_write(secret, dpapi(secrets.token_urlsafe(32).encode("ascii")))
+        require(
+            secret.is_file() and 0 < secret.stat().st_size <= 16_384,
+            "La clave local de actualización necesita revisión.",
+        )
+        # Reopen the persisted key before using it. Never replace an unreadable
+        # key, which may be the only way to recover an earlier update backup.
+        password = dpapi(secret.read_bytes(), decrypt=True).decode("ascii")
+        require(
+            re.fullmatch(r"[a-zA-Z0-9_-]{43}", password),
+            "No se pudo recuperar la clave local de actualización.",
+        )
+        return password
+
+    def before_update(self):
+        """Prepare a verified, local checkpoint without changing ordinary backup settings."""
+        with self.db.lock, _restore_lock(self.db.root):
+            root = self.db.root
+            for path in (root / "backups", root / "secure", self.upload_root, self.db.path):
+                require(
+                    not path.is_symlink() and path.resolve() == path,
+                    "Revisa las rutas locales antes de actualizar.",
+                    "update_blocked",
+                )
+            status = self.recovery_status()
+            require(
+                not status["pending_journal"]
+                and status["reason"] in ("", "transfer_active", "transfer_required")
+                and (not status["blocked"] or status["reason"] == "transfer_required"),
+                "Termina la recuperación o el traslado antes de actualizar.",
+                "update_blocked",
+            )
+            with self.db.read() as conn:
+                require(
+                    self.settings.get(conn)["fiscal"]["mode"] == "local_test"
+                    and not (root / "secure" / "release-evidence").exists()
+                    and not conn.execute(
+                        "SELECT 1 FROM fiscal_records WHERE environment='production' LIMIT 1"
+                    ).fetchone(),
+                    "Esta instalación requiere revisar el expediente fiscal antes de actualizar.",
+                    "update_blocked",
+                )
+                require(
+                    not conn.execute(
+                        "SELECT 1 FROM import_batches WHERE status IN ('running','paused') LIMIT 1"
+                    ).fetchone()
+                    and not conn.execute(
+                        "SELECT 1 FROM fiscal_outbox WHERE status IN ('sending','pending','retry',"
+                        "'uncertain','duplicate_review','reconciliation_conflict','invalid_local') LIMIT 1"
+                    ).fetchone(),
+                    "Finaliza la importación o revisa los envíos pendientes antes de actualizar.",
+                    "update_busy",
+                )
+            require(
+                not any(p["expires"] > datetime.now(timezone.utc) for p in self.previews.values())
+                and not any(self.upload_root.iterdir()),
+                "Finaliza o cancela la carga de la copia antes de actualizar. Si solo la has "
+                "previsualizado, cierra y vuelve a abrir la aplicación.",
+                "update_busy",
+            )
+            try:
+                private_directory(str(root / "backups"))
+                password = self._automatic_password() or self._update_password(create=True)
+                self._create(password, automatic=True, export=False, pre_update=True)
+            except Exception as exc:
+                raise AppError(
+                    "No se pudo guardar y verificar la copia previa. Revisa el espacio, "
+                    "los permisos y las copias cifradas. No se ha iniciado la actualización.",
+                    "update_backup_failed",
+                ) from exc
+
+    def _create(
+        self,
+        password="",
+        automatic=False,
+        transfer=None,
+        backup_name=None,
+        export=True,
+        *,
+        pre_update=False,
+    ):
         require(
             isinstance(password, str) and (not password or 10 <= len(password) <= 1024),
             "La contraseña de copia debe tener entre 10 y 1024 caracteres.",
@@ -774,6 +866,10 @@ class Backups:
                     "device_id": self.device_id,
                     "transfer": transfer,
                 }
+                # This restriction must also survive the safety copy taken
+                # during a restore, even when it originated on this same device.
+                if not transfer and _guard(self.db.root).get("reason") == "transfer_required":
+                    manifest["transfer_required"] = True
                 encoded = dumps(manifest).encode("utf-8")
                 require(
                     len(encoded) <= MAX_MANIFEST_BYTES and actual_total + len(encoded) <= MAX_BYTES,
@@ -787,6 +883,11 @@ class Backups:
             if password:
                 encrypted = Path(temp) / "encrypted.canamo"
                 _encrypt_file(archive_path, encrypted, password)
+                if pre_update:
+                    # The restore check decrypts into its own private temporary
+                    # directory. Discard the original working files first.
+                    archive_path.unlink()
+                    target.unlink()
                 archive_path = encrypted
             require(
                 archive_path.stat().st_size <= MAX_ARCHIVE_BYTES,
@@ -794,6 +895,27 @@ class Backups:
             )
             digest = _file_hash(archive_path)
             timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+            if pre_update:
+                # Exercise the actual authenticated restore path before publishing.
+                # No restore token, plaintext preview or export leaves this method.
+                with archive_path.open("rb") as stream:
+                    require(password and stream.read(len(MAGIC)) == MAGIC, "Falta cifrado.")
+                checked = self._preview_path(archive_path, password)
+                staged = self.previews.pop(checked["token"])
+                try:
+                    require(staged["manifest"] == manifest, "La copia no coincide con el origen.")
+                finally:
+                    shutil.rmtree(staged["folder"])
+                name = f"pre-update-{timestamp}-{uid()}.canamo"
+                destination = self.db.root / "backups" / name
+                os.replace(archive_path, destination)
+                _sync_directory(destination.parent)
+                if _file_hash(destination) != digest:
+                    destination.unlink()
+                    raise AppError("La copia guardada no coincide.")
+                with self.db.transaction() as conn:
+                    self.db.audit(conn, "backup.pre_update", name, {"encrypted": True})
+                return
             name = backup_name or ("auto-" if automatic else "copia-") + timestamp + ".canamo"
             destination = self.db.root / "backups" / name
             if transfer:
@@ -1435,6 +1557,8 @@ class Backups:
             with path.open("rb") as incoming:
                 encrypted = incoming.read(len(MAGIC)) == MAGIC
             if encrypted:
+                if not password:
+                    password = self._update_password()
                 require(
                     shutil.disk_usage(self.db.root).free >= path.stat().st_size + 16 * 1024**2,
                     "No hay espacio libre suficiente para autenticar la copia cifrada.",
@@ -1623,7 +1747,7 @@ class Backups:
                 not manifest.get("device_id")
                 and known[-1]["installation_id"] == target["installation_id"]
             )
-            if not same_device:
+            if not same_device or (not prepared and manifest.get("transfer_required") is True):
                 state.update(
                     blocked=True,
                     reason="transfer_ready" if prepared else "transfer_required",

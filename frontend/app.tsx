@@ -31,6 +31,7 @@ import { DocumentsPage, DocumentEditor } from './documents.js';
 import { CalendarPage, madridTime, WORKSHOP_TIME_ZONE } from './calendar.js';
 import { CataloguePage, SuppliersPage } from './catalogue.js';
 import { ReportsPage } from './reports.js';
+import { useDesktopUpdates, UpdateBanner, UpdateDialog } from './updates.js';
 import { SettingsPage, BrandLogo } from './settings.js';
 
 function HomePage({ config, navigate, newCustomer, refresh, notify }: Row) {
@@ -517,6 +518,15 @@ function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
     seen = useRef(new Map<string, Row>()),
     loadingAlerts = useRef(false);
+  const updates = useDesktopUpdates(
+    boot?.production_released === false &&
+      ['local_test', 'aeat_test'].includes(boot.settings?.fiscal?.mode),
+    !unsaved &&
+      !pendingRoute &&
+      !customerModal &&
+      !showAlerts &&
+      (route.page === 'home' || route.page === 'settings'),
+  );
   const sidebarBrand = React.useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (mobile) sidebarBrand.current?.focus({ preventScroll: true });
@@ -541,6 +551,7 @@ function App() {
     refresh().catch((e) => setFatal(e.message));
   }, []);
   function navigate(page: string, params: Row = {}) {
+    if (updates.open) return;
     const next = { page, ...params, key: uuid() };
     if (unsaved && !params.force) {
       setPendingRoute(next);
@@ -621,7 +632,7 @@ function App() {
     return () => window.removeEventListener('keydown', keys);
   }, [unsaved]);
   async function loadAlerts() {
-    if (loadingAlerts.current) return;
+    if (updates.open || loadingAlerts.current) return;
     loadingAlerts.current = true;
     try {
       const list = await api<Row[]>('notifications.list');
@@ -681,11 +692,11 @@ function App() {
     }
   }
   useEffect(() => {
-    if (!cfg) return;
+    if (!cfg || updates.open) return;
     void loadAlerts();
     const interval = setInterval(loadAlerts, 20000);
     return () => clearInterval(interval);
-  }, [cfg?.agenda.desktop_notifications, cfg?.agenda.sound]);
+  }, [cfg?.agenda.desktop_notifications, cfg?.agenda.sound, updates.open]);
   if (fatal)
     return (
       <div className="fatal">
@@ -748,7 +759,14 @@ function App() {
   else if (route.page === 'suppliers') content = <SuppliersPage {...shared} {...route} />;
   else if (route.page === 'reports') content = <ReportsPage {...shared} />;
   else if (route.page === 'settings')
-    content = <SettingsPage {...shared} initialTab={route.initialTab} />;
+    content = (
+      <SettingsPage
+        {...shared}
+        initialTab={route.initialTab}
+        updates={updates}
+        installedVersion={boot.version}
+      />
+    );
   else content = <Empty title="Pantalla no disponible" />;
   return (
     <div className="app-shell">
@@ -938,6 +956,7 @@ function App() {
               </Button>
             </Notice>
           )}
+          {route.page === 'home' && <UpdateBanner updates={updates} />}
           {content}
         </main>
         <footer className="app-footer">
@@ -952,6 +971,7 @@ function App() {
           </span>
         </footer>
       </div>
+      <UpdateDialog updates={updates} />
       {toast && (
         <div
           className={'toast' + (toastError ? ' error' : '')}

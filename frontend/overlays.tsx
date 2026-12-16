@@ -128,12 +128,23 @@ export type ModalProps = React.PropsWithChildren<{
   subtitle?: React.ReactNode;
   onClose: () => void;
   wide?: boolean;
+  locked?: boolean;
 }>;
-export function Modal({ title, subtitle, children, onClose, wide = false }: ModalProps) {
+export function Modal({
+  title,
+  subtitle,
+  children,
+  onClose,
+  wide = false,
+  locked = false,
+}: ModalProps) {
   const root = React.useRef<HTMLDivElement>(null);
   const close = React.useRef(onClose);
   close.current = onClose;
   const exiting = React.useContext(ExitContext);
+  React.useLayoutEffect(() => {
+    if (locked) root.current?.focus({ preventScroll: true });
+  }, [locked]);
   React.useLayoutEffect(() => {
     const el = root.current!;
     el.inert = exiting;
@@ -172,6 +183,7 @@ export function Modal({ title, subtitle, children, onClose, wide = false }: Moda
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={locked ? -1 : undefined}
         aria-hidden={exiting || undefined}
         ref={root}
       >
@@ -180,7 +192,7 @@ export function Modal({ title, subtitle, children, onClose, wide = false }: Moda
             <h2>{title}</h2>
             {subtitle && <p>{subtitle}</p>}
           </div>
-          <CloseButton onClick={onClose} />
+          {!locked && <CloseButton onClick={onClose} />}
         </header>
         <div className="modal-content">{children}</div>
       </div>

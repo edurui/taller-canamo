@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 import pytest
+from taller import __version__
 from taller.errors import AppError
 from taller.stdio import serve
 from taller.fiscal import fiscal_hash, parse_response, RESPONSE, SF, SOAP
@@ -57,7 +58,7 @@ def test_stdio_actual_subprocess(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     response = json.loads(result.stdout)
-    assert response["id"] == 42 and response["result"]["version"] == "0.9.1"
+    assert response["id"] == 42 and response["result"]["version"] == __version__
 
 
 def test_hash_is_stable_and_sensitive_to_total():

@@ -28,6 +28,7 @@ import { methods } from './documents.js';
 import { FiscalPanel } from './fiscal.js';
 import { B2BPanel } from './b2b.js';
 import { ImportPanel } from './imports.js';
+import { UpdateSettings } from './updates.js';
 import { AssistanceStatus } from './assistant.js';
 const backupSortValues = {
   name: (row: Row) => row.name,
@@ -704,6 +705,8 @@ export function SettingsPage({
   series,
   refresh,
   notify,
+  updates,
+  installedVersion,
   initialTab = 'company',
   navigate,
 }: Row) {
@@ -754,6 +757,8 @@ export function SettingsPage({
               tab={tab}
               config={config}
               productionReleased={productionReleased}
+              updates={updates}
+              installedVersion={installedVersion}
               series={series}
               refresh={refresh}
               notify={notify}
@@ -765,6 +770,8 @@ export function SettingsPage({
   );
 }
 function GeneralSettings({
+  updates,
+  installedVersion,
   tab,
   config,
   series,
@@ -1329,12 +1336,13 @@ function GeneralSettings({
           <BrandLogo identifier={config.billing.logo_id} />
           <h2>Talleres El C&aacute;&ntilde;amo</h2>
           <p>
-            Versi&oacute;n {licenses?.version || '—'} &middot;{' '}
+            Versi&oacute;n {installedVersion || licenses?.version || '—'} &middot;{' '}
             {productionReleased
               ? 'Expediente de liberación verificado'
               : 'Edición de desarrollo y validación'}
           </p>
           <div className="divider" />
+          <UpdateSettings updates={updates} busy={busy} />
           <h3>Tus datos, en tu equipo</h3>
           <p>
             Clientes, facturas y documentos se guardan en este ordenador. Haz copias periódicas en

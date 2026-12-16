@@ -1,6 +1,6 @@
 # Talleres El Cáñamo · Manual de uso
 
-Versión 0.9.1. Esta entrega es una edición de pruebas. **No debe utilizarse todavía
+Versión 0.9.2. Esta entrega es una edición de pruebas. **No debe utilizarse todavía
 para emitir facturas operativas.** Los requisitos externos y las pruebas ejecutadas
 se detallan en [estado verificado](docs/ESTADO-VERIFICADO.md).
 

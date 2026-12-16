@@ -149,7 +149,13 @@ def verify(root, run_id, source_sha, *, through_build=False):
     ]
     require(
         len(build_jobs) == 1
-        and all(job in build_jobs or job["conclusion"] == "skipped" for job in jobs),
+        and all(
+            job in build_jobs
+            or job["conclusion"] == "skipped"
+            or (job.get("name") == "plan" and job["conclusion"] == "success")
+            or (job.get("name") == "publish" and job["conclusion"] in ("success", "failure"))
+            for job in jobs
+        ),
         "Jobs distintos del build completo y sus ramas omitidas.",
     )
     steps = {step["name"]: step["conclusion"] for step in build_jobs[0]["steps"]}

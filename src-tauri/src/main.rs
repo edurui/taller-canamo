@@ -1,12 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod diagnostics;
+mod updates;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, RwLock, RwLockReadGuard,
     },
     time::Duration,
 };
@@ -41,18 +42,43 @@ impl Drop for ExportGuard<'_> {
     }
 }
 
+// Every call takes a shared lease. The installer acquires an exclusive lease
+// for the final backup, acknowledged shutdown and possible service recovery.
+fn active_backend(app: &tauri::AppHandle) -> Result<RwLockReadGuard<'_, Backend>, String> {
+    let backend = app
+        .state::<RwLock<Backend>>()
+        .inner()
+        .try_read()
+        .map_err(|_| "Espera a que termine la actualización.".to_owned())?;
+    if app.state::<DesktopState>().closing.load(Ordering::SeqCst) {
+        return Err("Espera a que termine el cierre o la actualización.".into());
+    }
+    Ok(backend)
+}
+
+fn start_backend(app: &tauri::AppHandle) -> Result<Backend, Box<dyn std::error::Error>> {
+    let data = app.path().app_local_data_dir()?;
+    std::fs::create_dir_all(&data)?;
+    let backend = Backend::start(&data)?;
+    let bootstrap =
+        backend.call_with_timeout("bootstrap".into(), json!({}), Duration::from_secs(30))?;
+    if bootstrap["ok"] != true || bootstrap["result"]["version"] != env!("CARGO_PKG_VERSION") {
+        return Err("La versión del servicio no coincide con la aplicación. Reinstala el paquete completo sin borrar tus datos.".into());
+    }
+    Ok(backend)
+}
+
 #[tauri::command]
 async fn rpc(
     app: tauri::AppHandle,
     action: String,
     params: Option<Value>,
 ) -> Result<Value, String> {
-    if action == "app.shutdown" {
+    if matches!(action.as_str(), "app.shutdown" | "app.prepare_update") {
         return Err("Usa Salir en el icono de la bandeja para cerrar de forma segura.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Backend>()
-            .call(action, params.unwrap_or_else(|| json!({})))
+        active_backend(&app)?.call(action, params.unwrap_or_else(|| json!({})))
     })
     .await
     .map_err(|_| "Fallo del servicio nativo".to_owned())?
@@ -91,9 +117,7 @@ async fn test_notification(app: tauri::AppHandle, sound: Option<bool>) -> Result
         let sound = match sound {
             Some(sound) => sound,
             None => {
-                let reply = app
-                    .state::<Backend>()
-                    .call("settings.get".into(), json!({}))?;
+                let reply = active_backend(&app)?.call("settings.get".into(), json!({}))?;
                 if reply["ok"] != true {
                     return Err("No se ha podido leer la preferencia de sonido.".into());
                 }
@@ -171,8 +195,11 @@ async fn save_export(
             return Err("Ya hay un guardado en curso. Espera a que termine.".into());
         }
         let _guard = ExportGuard(&state.exporting);
+        if state.closing.load(Ordering::SeqCst) {
+            return Err("Espera a que termine el cierre o la actualización.".into());
+        }
         if let Some(capability) = capability {
-            let backend = app.state::<Backend>();
+            let backend = active_backend(&app)?;
             let result = (|| {
                 let bytes = bytes.ok_or_else(|| "Falta el tamaño de la descarga.".to_owned())?;
                 let sha256 = sha256.ok_or_else(|| "Falta la huella de la descarga.".to_owned())?;
@@ -274,22 +301,29 @@ fn request_exit(app: &tauri::AppHandle) {
         let _ = window.set_enabled(false);
     }
     let app = app.clone();
-    std::thread::spawn(move || match app.state::<Backend>().shutdown() {
-        Ok(()) => {
-            app.state::<DesktopState>()
-                .stopped
-                .store(true, Ordering::SeqCst);
-            app.exit(0);
-        }
-        Err(error) => {
-            app.state::<DesktopState>()
-                .closing
-                .store(false, Ordering::SeqCst);
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_enabled(true);
+    std::thread::spawn(move || {
+        match app
+            .state::<RwLock<Backend>>()
+            .read()
+            .map_err(|_| "No se puede acceder al servicio.".to_owned())
+            .and_then(|backend| backend.shutdown())
+        {
+            Ok(()) => {
+                app.state::<DesktopState>()
+                    .stopped
+                    .store(true, Ordering::SeqCst);
+                app.exit(0);
             }
-            show_window(&app);
-            message("No se ha completado el cierre", &error);
+            Err(error) => {
+                app.state::<DesktopState>()
+                    .closing
+                    .store(false, Ordering::SeqCst);
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_enabled(true);
+                }
+                show_window(&app);
+                message("No se ha completado el cierre", &error);
+            }
         }
     });
 }
@@ -305,8 +339,12 @@ fn start_reminders(app: tauri::AppHandle) {
                 std::thread::sleep(Duration::from_secs(1));
                 continue;
             }
-            let backend = app.state::<Backend>();
+            let Ok(backend) = active_backend(&app) else {
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            };
             if !backend.is_running() {
+                drop(backend);
                 // A failed shutdown can return to RUNNING after showing its error.
                 // Keep the poller alive across that transition.
                 std::thread::sleep(Duration::from_secs(1));
@@ -383,6 +421,7 @@ fn start_reminders(app: tauri::AppHandle) {
                 notifications::check_acknowledgement(&acknowledged)?;
                 Ok(())
             })();
+            drop(backend);
             if let Ok(mut error) = app.state::<DesktopState>().notification_error.lock() {
                 *error = result.err();
             }
@@ -401,50 +440,77 @@ fn main() {
         let result = diagnostics::run(std::path::Path::new(&report));
         std::process::exit(if result.is_ok() { 0 } else { 1 });
     }
-    let result = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--background"])))
-        .manage(DesktopState::default())
-        .setup(|app| {
-            let data = app.path().app_local_data_dir()?;
-            std::fs::create_dir_all(&data)?;
-            let backend = Backend::start(&data)?;
-            let bootstrap = backend.call_with_timeout("bootstrap".into(), json!({}), Duration::from_secs(30))?;
-            if bootstrap["ok"] != true || bootstrap["result"]["version"] != env!("CARGO_PKG_VERSION") {
-                return Err("La versión del servicio no coincide con la aplicación. Reinstala el paquete completo sin borrar tus datos.".into());
-            }
-            app.manage(backend);
-            let open = MenuItem::with_id(app, "open", "Abrir Talleres El Cáñamo", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Salir y guardar copia", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
-            TrayIconBuilder::new()
-                .icon(app.default_window_icon().ok_or("Falta el icono de la aplicación")?.clone())
-                .tooltip("Talleres El Cáñamo · Los avisos siguen activos")
-                .menu(&menu).show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open" => show_window(app),
-                    "quit" => request_exit(app),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if matches!(event, TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }) {
-                        show_window(tray.app_handle());
+    let result = updates::configure(
+        tauri::Builder::default()
+            .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+                show_window(app)
+            }))
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                Some(vec!["--background"]),
+            ))
+            .manage(DesktopState::default()),
+    )
+    .setup(|app| {
+        app.manage(RwLock::new(start_backend(app.handle())?));
+        let open = MenuItem::with_id(app, "open", "Abrir Talleres El Cáñamo", true, None::<&str>)?;
+        let quit = MenuItem::with_id(app, "quit", "Salir y guardar copia", true, None::<&str>)?;
+        let menu = Menu::with_items(app, &[&open, &quit])?;
+        TrayIconBuilder::new()
+            .icon(
+                app.default_window_icon()
+                    .ok_or("Falta el icono de la aplicación")?
+                    .clone(),
+            )
+            .tooltip("Talleres El Cáñamo · Los avisos siguen activos")
+            .menu(&menu)
+            .show_menu_on_left_click(false)
+            .on_menu_event(|app, event| match event.id.as_ref() {
+                "open" => show_window(app),
+                "quit" => request_exit(app),
+                _ => {}
+            })
+            .on_tray_icon_event(|tray, event| {
+                if matches!(
+                    event,
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
                     }
-                }).build(app)?;
-            if std::env::args().any(|arg| arg == "--background") {
-                if let Some(window) = app.get_webview_window("main") { window.hide()?; }
+                ) {
+                    show_window(tray.app_handle());
+                }
+            })
+            .build(app)?;
+        if std::env::args().any(|arg| arg == "--background") {
+            if let Some(window) = app.get_webview_window("main") {
+                window.hide()?;
             }
-            start_reminders(app.handle().clone());
-            Ok(())
-        })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-        })
-        .invoke_handler(tauri::generate_handler![rpc, save_export, handle_pdf, open_external, test_notification, notification_status, set_document_dirty, startup_status, set_startup])
-        .build(tauri::generate_context!());
+        }
+        start_reminders(app.handle().clone());
+        Ok(())
+    })
+    .on_window_event(|window, event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+    })
+    .invoke_handler(tauri::generate_handler![
+        rpc,
+        save_export,
+        handle_pdf,
+        open_external,
+        test_notification,
+        notification_status,
+        set_document_dirty,
+        startup_status,
+        set_startup,
+        updates::check_for_update,
+        updates::install_update
+    ])
+    .build(tauri::generate_context!());
     match result {
         Ok(app) => app.run(|app, event| match event {
             tauri::RunEvent::ExitRequested { api, .. } => {
@@ -454,7 +520,9 @@ fn main() {
                 }
             }
             tauri::RunEvent::Exit => {
-                if let Some(backend) = app.try_state::<Backend>() { backend.abort(); }
+                if let Some(slot) = app.try_state::<RwLock<Backend>>() {
+                    if let Ok(backend) = slot.try_read() { backend.abort(); }
+                }
             }
             _ => {}
         }),

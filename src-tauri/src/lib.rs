@@ -5,3 +5,4 @@ pub mod export;
 #[cfg(feature = "native-notifications")]
 pub mod notifications;
 mod process;
+pub mod update_policy;

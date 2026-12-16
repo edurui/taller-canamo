@@ -85,7 +85,7 @@ def source_files():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", default="build/entrega/taller-canamo-0.9.1-fuentes.zip")
+    parser.add_argument("--output", default="build/entrega/taller-canamo-0.9.2-fuentes.zip")
     args = parser.parse_args()
     output = (ROOT / args.output).resolve()
     if not output.is_relative_to(ROOT / "build") or output.suffix != ".zip":

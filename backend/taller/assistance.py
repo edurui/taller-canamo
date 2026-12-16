@@ -148,6 +148,10 @@ class Assistance:
     def _job_clock():
         return datetime.now(timezone.utc)
 
+    def busy(self):
+        with self._job_lock:
+            return self._active_job is not None
+
     def _prune_jobs(self, stamp):
         # Expiry removes the retained proposal, including a cancelled engine's
         # late result. _active_job still prevents a second live engine thread.
