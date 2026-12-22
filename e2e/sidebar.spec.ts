@@ -142,6 +142,20 @@ async function audit(page: Page, info: TestInfo, name: string) {
 
 // Capture real rendered frames; no injected animation or artificial delay can
 // turn an instantaneous unmount into a passing disclosure transition.
+// The host running Playwright can itself trigger the lightweight UI.
+// Exercise the animated and instant paths independently of that host.
+async function hardware(page: Page, cores: number, memory: number) {
+  await page.addInitScript(
+    ({ cores, memory }) => {
+      Object.defineProperties(navigator, {
+        hardwareConcurrency: { value: cores, configurable: true },
+        deviceMemory: { value: memory, configurable: true },
+      });
+    },
+    { cores, memory },
+  );
+}
+
 async function transitionFrames(page: Page) {
   return page.evaluate(async () => {
     const button = document.querySelector<HTMLButtonElement>('.extras-toggle')!;
@@ -171,8 +185,10 @@ test('Más herramientas anima apertura y cierre y conserva el último estado al 
   page,
   rpc,
 }, info) => {
+  await hardware(page, 8, 8);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await open(page, rpc);
+  await expect(page.locator('html')).not.toHaveClass(/light-motion/);
   const controlled = await panel(page);
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
   const closed = await geometry(page);
@@ -407,41 +423,58 @@ for (const [width, height] of [
   });
 }
 
-test('movimiento reducido conserva apertura, cierre y accesibilidad sin animación del desplegable', async ({
-  page,
-  rpc,
-}, info) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await open(page, rpc);
-  const controlled = await panel(page);
-  await toggle(page).click();
-  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(controlled.getByRole('button')).toHaveCount(7);
-  const durations = await page.locator('.extras-disclosure').evaluate((element) => {
-    const duration = getComputedStyle(element)
-      .transitionDuration.split(',')
-      .map((value) => parseFloat(value));
-    const active = element
-      .getAnimations({ subtree: true })
-      .filter((animation) => animation.playState === 'running').length;
-    return {
-      duration,
-      active,
-      height: element.getBoundingClientRect().height,
-    };
+for (const mode of [
+  { title: 'movimiento reducido', cores: 8, memory: 8, reduce: true },
+  { title: 'dos núcleos', cores: 2, memory: 8, reduce: false },
+  { title: 'memoria limitada', cores: 8, memory: 4, reduce: false },
+]) {
+  test(`${mode.title} conserva apertura, cierre y accesibilidad sin animación del desplegable`, async ({
+    page,
+    rpc,
+  }, info) => {
+    await hardware(page, mode.cores, mode.memory);
+    await page.emulateMedia({ reducedMotion: mode.reduce ? 'reduce' : 'no-preference' });
+    await open(page, rpc);
+    expect(await page.locator('html').evaluate((el) => el.classList.contains('light-motion'))).toBe(
+      !mode.reduce,
+    );
+    const controlled = await panel(page);
+    await toggle(page).click();
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+    await expect(controlled.getByRole('button')).toHaveCount(7);
+    const durations = await page.locator('.extras-disclosure').evaluate((element) => {
+      const duration = getComputedStyle(element)
+        .transitionDuration.split(',')
+        .map((value) => parseFloat(value));
+      const active = element
+        .getAnimations({ subtree: true })
+        .filter((animation) => animation.playState === 'running').length;
+      return {
+        duration,
+        active,
+        height: element.getBoundingClientRect().height,
+      };
+    });
+    expect(durations.duration.every((duration) => duration <= 0.001)).toBe(true);
+    expect(durations.active).toBe(0);
+    expect(durations.height).toBeGreaterThan(250);
+    await audit(page, info, 'sidebar-reduced-motion');
+    await toggle(page).focus();
+    await page.keyboard.press('Tab');
+    await expect(controlled.getByRole('button', { name: 'Agenda', exact: true })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(toggle(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      await page
+        .locator('.extras-disclosure')
+        .evaluate((element) => (element as HTMLElement).inert),
+    ).toBe(true);
+    expect(
+      await page
+        .locator('.extras-disclosure')
+        .evaluate((element) => element.getBoundingClientRect().height),
+    ).toBeLessThan(1);
   });
-  expect(durations.duration.every((duration) => duration <= 0.001)).toBe(true);
-  expect(durations.active).toBe(0);
-  expect(durations.height).toBeGreaterThan(250);
-  await audit(page, info, 'sidebar-reduced-motion');
-  await toggle(page).click();
-  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
-  expect(
-    await page.locator('.extras-disclosure').evaluate((element) => (element as HTMLElement).inert),
-  ).toBe(true);
-  expect(
-    await page
-      .locator('.extras-disclosure')
-      .evaluate((element) => element.getBoundingClientRect().height),
-  ).toBeLessThan(1);
-});
+}

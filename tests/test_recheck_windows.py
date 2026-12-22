@@ -39,6 +39,24 @@ def windows_run(monkeypatch):
     return run, job, artifact, git, calls
 
 
+@pytest.mark.parametrize("result", ["success", "failure", "cancelled"])
+def test_only_successful_upgrade_allows_rechecking_published_installer(windows_run, result):
+    jobs = windows.api("actions/runs/42/jobs")["jobs"]
+    jobs.extend(
+        [
+            {"name": "plan", "conclusion": "success"},
+            {"name": "upgrade", "conclusion": result},
+            {"name": "publish", "conclusion": "success" if result == "success" else "skipped"},
+        ]
+    )
+    if result == "success":
+        assert "build_run_id=42" in windows.recheck("42", "ventana")
+    else:
+        with pytest.raises(ValueError):
+            windows.recheck("42", "ventana")
+    assert not windows_run[-1]
+
+
 @pytest.mark.parametrize("phase,flag", [("datos", "true"), ("ventana", "false")])
 def test_dry_run_and_explicit_reuse_only(monkeypatch, windows_run, phase, flag):
     run, job, _, _, calls = windows_run

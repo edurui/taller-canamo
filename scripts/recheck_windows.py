@@ -11,7 +11,7 @@ import re
 import subprocess
 from urllib.parse import quote
 
-from verify_windows_artifact import RUNTIME_PATHS
+from verify_windows_artifact import RUNTIME_PATHS, is_auxiliary_job
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "edurui/taller-canamo"
@@ -43,13 +43,7 @@ def recheck(run_id, phase):
         or not re.fullmatch(r"[a-f0-9]{40}", sha)
     ):
         raise ValueError("Se necesita una construcción Windows terminada en este repositorio.")
-    jobs = [
-        job
-        for job in api(path + "/jobs")["jobs"]
-        if job["conclusion"] != "skipped"
-        and not (job["name"] == "plan" and job["conclusion"] == "success")
-        and not (job["name"] == "publish" and job["conclusion"] in ("success", "failure"))
-    ]
+    jobs = [job for job in api(path + "/jobs")["jobs"] if not is_auxiliary_job(job)]
     if len(jobs) != 1 or jobs[0]["name"] != "build":
         raise ValueError("Usa el número de la construcción completa, no el de una repetición.")
     steps = {step["name"]: step["conclusion"] for step in jobs[0]["steps"]}

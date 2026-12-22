@@ -173,8 +173,20 @@ def test_build_checkpoint_keeps_failed_installation_pending(artifact_guard):
     assert result["pending_gates"] == ["installation", "native-ui"]
 
 
-@pytest.mark.parametrize("other_conclusion", ["skipped", "failure"])
-def test_only_skipped_workflow_branches_are_ignored(artifact_guard, monkeypatch, other_conclusion):
+@pytest.mark.parametrize(
+    "name,other_conclusion,allowed",
+    [
+        ("other", "skipped", True),
+        ("other", "failure", False),
+        ("other", "success", False),
+        ("upgrade", "success", True),
+        ("upgrade", "failure", False),
+        ("upgrade", "cancelled", False),
+    ],
+)
+def test_only_expected_jobs_allow_reuse(
+    artifact_guard, monkeypatch, name, other_conclusion, allowed
+):
     module, root, sha, _, _, _, _, proof = artifact_guard
     original = module.subprocess.check_output
 
@@ -182,12 +194,12 @@ def test_only_skipped_workflow_branches_are_ignored(artifact_guard, monkeypatch,
         result = original(command, **kwargs)
         if command[-1].endswith("/jobs"):
             jobs = json.loads(result)
-            jobs["jobs"].append({"conclusion": other_conclusion, "steps": None})
+            jobs["jobs"].append({"name": name, "conclusion": other_conclusion, "steps": None})
             return json.dumps(jobs)
         return result
 
     monkeypatch.setattr(module.subprocess, "check_output", output)
-    if other_conclusion == "skipped":
+    if allowed:
         module.verify(root, "123", sha, through_build=True)
         assert proof.exists()
     else:

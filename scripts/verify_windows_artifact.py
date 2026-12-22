@@ -63,6 +63,21 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def is_auxiliary_job(job):
+    """Only allow known non-build jobs when repeating installer checks.
+
+    A failed upgrade needs its own rerun. A publication failure can be retried
+    separately because the installer and the upgrade have already been checked.
+    """
+    name = job.get("name")
+    result = job.get("conclusion")
+    return (
+        result == "skipped"
+        or (name in ("plan", "upgrade") and result == "success")
+        or (name == "publish" and result in ("success", "failure"))
+    )
+
+
 def passed_python_suite(path):
     root = ElementTree.parse(path).getroot()
     suites = [root] if root.tag == "testsuite" else list(root)
@@ -148,15 +163,8 @@ def verify(root, run_id, source_sha, *, through_build=False):
         )
     ]
     require(
-        len(build_jobs) == 1
-        and all(
-            job in build_jobs
-            or job["conclusion"] == "skipped"
-            or (job.get("name") == "plan" and job["conclusion"] == "success")
-            or (job.get("name") == "publish" and job["conclusion"] in ("success", "failure"))
-            for job in jobs
-        ),
-        "Jobs distintos del build completo y sus ramas omitidas.",
+        len(build_jobs) == 1 and all(job in build_jobs or is_auxiliary_job(job) for job in jobs),
+        "Jobs distintos del build completo y sus comprobaciones admitidas.",
     )
     steps = {step["name"]: step["conclusion"] for step in build_jobs[0]["steps"]}
     required_steps = [
