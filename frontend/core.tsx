@@ -136,12 +136,14 @@ export function useLoad<T>(
   params: Row,
   initial: T,
   refresh = 0,
+  enabled = true,
 ): [T, boolean, string] {
   const [data, setData] = useState<T>(initial),
-    [loading, setLoading] = useState(true),
+    [loading, setLoading] = useState(enabled),
     [error, setError] = useState('');
   const key = JSON.stringify(params);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     setLoading(true);
     setError('');
@@ -158,8 +160,8 @@ export function useLoad<T>(
     return () => {
       live = false;
     };
-  }, [action, key, refresh]);
-  return [data, loading, error];
+  }, [action, key, refresh, enabled]);
+  return enabled ? [data, loading, error] : [initial, false, ''];
 }
 export function Icon({
   name = 'home',

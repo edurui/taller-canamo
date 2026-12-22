@@ -7,6 +7,17 @@ una copia externa cifrada y comprobada. Cerrar el programa desde la bandeja.
 El instalador independiente solo contiene la aplicación. Nunca cargar la base de
 datos en el repositorio ni publicarla en una release.
 
+## Si el PC tarda en abrir
+
+Desde la versión 0.9.3 se muestra el progreso del inicio. Si la versión 0.9.2 no
+llega a abrir, utilizar el nuevo instalador oficial con el mismo usuario de Windows
+y en la misma ubicación. Antes de actualizar, conservar una copia externa verificada
+y cerrar el programa desde la bandeja. Si el programa no abre y hay trabajo nuevo,
+preservar también su carpeta local con la aplicación completamente cerrada.
+No desinstalar, borrar la carpeta de datos ni restaurar una copia antigua encima
+de información más reciente. Al terminar, abrir la aplicación, comprobar la versión
+y buscar los últimos documentos. Una reinstalación del programa no importa Access.
+
 ## Para el taller
 
 Al abrir el programa y cada seis horas se busca la última versión por HTTPS.

@@ -1,5 +1,13 @@
 # Comprobaciones externas para la puesta en marcha
 
+## Arranque de Windows 0.9.3
+
+La restauración de consulta del 16/12 ya se hizo. El histórico no se sincroniza
+con Access. Antes de intervenir, conservar la copia y el trabajo posterior.
+Verificar el resultado del candidato en Actions y el primer arranque en frío en
+el PC del taller. Ver `docs/BUILD-WINDOWS.md` y `docs/ACTUALIZACIONES.md`.
+Los pasos de preparación anteriores son antecedentes.
+
 ## Actualizaciones desde 0.9.2
 
 Consultar [Actualizaciones](docs/ACTUALIZACIONES.md). Trabajar en `pre`. Una versión

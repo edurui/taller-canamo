@@ -98,6 +98,9 @@ def windows_builder(tmp_path, monkeypatch):
         path = tmp_path / "src-tauri/binaries/canamo-service-x86_64-pc-windows-msvc.exe"
         path.parent.mkdir(parents=True)
         path.write_bytes(b"SIMULATED; NOT EXECUTABLE\n" + policy.read_bytes())
+        runtime = path.with_suffix("") / "_internal" / "taller"
+        runtime.mkdir(parents=True)
+        (runtime / "fixture").write_bytes(b"synthetic resource")
         return path
 
     def simulated_run(command, **kwargs):
@@ -108,10 +111,15 @@ def windows_builder(tmp_path, monkeypatch):
                 "taller-canamo.exe",
                 "canamo-service.exe",
                 "bundle/nsis/simulated-setup.exe",
+                "_internal/taller/fixture",
             ):
                 path = tmp_path / "src-tauri/target/release" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(b"SIMULATED; NOT EXECUTABLE")
+                path.write_bytes(
+                    b"synthetic resource"
+                    if name.endswith("/fixture")
+                    else b"SIMULATED; NOT EXECUTABLE"
+                )
         elif "--diagnose-sidecar" in command:
             path = Path(command[command.index("--diagnose-sidecar") + 1])
             path.parent.mkdir(parents=True, exist_ok=True)

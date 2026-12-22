@@ -34,6 +34,21 @@ try {
             Assert-BuildArtifact $_ $expectedBuild.artifacts
         }
     }
+    if ($Manifest) {
+        $runtime = Join-Path (Split-Path $Manifest) 'windows-runtime.json'
+        $hashes = Get-Content -LiteralPath $runtime -Raw | ConvertFrom-Json -AsHashtable
+        $support = Join-Path $installRoot '_internal'
+        if (!$hashes.Count -or !(Test-Path -LiteralPath $support)) { throw "Falta el servicio completo." }
+        $installedFiles = @(Get-ChildItem -LiteralPath $support -File -Recurse -Force)
+        if ($installedFiles.Count -ne $hashes.Count) { throw "El conjunto de dependencias no coincide." }
+        foreach ($file in $installedFiles) {
+            $relative = [IO.Path]::GetRelativePath($support, $file.FullName).Replace('\','/')
+            if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne $hashes[$relative]) {
+                throw "Dependencia instalada incorrecta: $relative"
+            }
+        }
+        Write-Host "Recursos instalados verificados: $($hashes.Count)"
+    }
     # The diagnostic creates a disposable database, issues synthetic documents,
     # makes a PDF, shuts down, reopens the history, and cleans its temporary data.
     $test = Start-Process -FilePath $app -ArgumentList "--diagnose-sidecar `"$report`"" -PassThru
@@ -42,6 +57,12 @@ try {
     if ($test.ExitCode -ne 0 -or -not (Test-Path $report)) { throw "El diagnóstico instalado falló: $($test.ExitCode)" }
     $result = Get-Content -Raw $report | ConvertFrom-Json
     if (-not $result.ok) { throw "El servicio instalado no pasó el diagnóstico." }
+    if ($hashes) {
+        Write-Host "Inicio del servicio $($result.details.startup_ms) ms, reapertura $($result.details.reopen_ms) ms"
+        foreach ($elapsed in @($result.details.startup_ms, $result.details.reopen_ms)) {
+            if (!$elapsed -or $elapsed -gt 10000) { throw "El servicio supera el presupuesto de 10 s en Windows." }
+        }
+    }
     foreach ($artifact in $artifacts) {
         if ((Get-FileHash -Algorithm SHA256 $artifact.path).Hash.ToLowerInvariant() -ne $artifact.sha256) { throw "Cambió un artefacto durante el diagnóstico." }
     }

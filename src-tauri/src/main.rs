@@ -26,6 +26,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 #[derive(Default)]
 struct DesktopState {
+    startup: Mutex<()>,
     dirty: AtomicBool,
     closing: AtomicBool,
     stopped: AtomicBool,
@@ -46,7 +47,8 @@ impl Drop for ExportGuard<'_> {
 // for the final backup, acknowledged shutdown and possible service recovery.
 fn active_backend(app: &tauri::AppHandle) -> Result<RwLockReadGuard<'_, Backend>, String> {
     let backend = app
-        .state::<RwLock<Backend>>()
+        .try_state::<RwLock<Backend>>()
+        .ok_or("El servicio todavía se está iniciando.")?
         .inner()
         .try_read()
         .map_err(|_| "Espera a que termine la actualización.".to_owned())?;
@@ -56,16 +58,89 @@ fn active_backend(app: &tauri::AppHandle) -> Result<RwLockReadGuard<'_, Backend>
     Ok(backend)
 }
 
-fn start_backend(app: &tauri::AppHandle) -> Result<Backend, Box<dyn std::error::Error>> {
-    let data = app.path().app_local_data_dir()?;
-    std::fs::create_dir_all(&data)?;
-    let backend = Backend::start(&data)?;
-    let bootstrap =
-        backend.call_with_timeout("bootstrap".into(), json!({}), Duration::from_secs(30))?;
-    if bootstrap["ok"] != true || bootstrap["result"]["version"] != env!("CARGO_PKG_VERSION") {
+// Cold start runs on a blocking worker, never inside Tauri's window setup.
+// Only fixed codes and elapsed times may reach this small local support file.
+fn startup_log(data: &std::path::Path, code: &str, began: std::time::Instant) {
+    use std::io::Write;
+    let path = data.join("inicio.log");
+    let reset = path.metadata().is_ok_and(|m| m.len() > 32768);
+    let mut options = std::fs::OpenOptions::new();
+    if let Ok(mut log) = options
+        .create(true)
+        .write(true)
+        .truncate(reset)
+        .append(!reset)
+        .open(path)
+    {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let _ = writeln!(
+            log,
+            "{} v{} {} {}ms",
+            stamp.as_secs(),
+            env!("CARGO_PKG_VERSION"),
+            code,
+            began.elapsed().as_millis()
+        );
+    }
+}
+
+fn start_backend(app: &tauri::AppHandle) -> Result<(Backend, Value), String> {
+    let began = std::time::Instant::now();
+    let data = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "No se encuentra la carpeta del usuario de Windows.")?;
+    std::fs::create_dir_all(&data).map_err(|_| {
+        "No se puede acceder a la carpeta de datos. Comprueba los permisos y el espacio disponible."
+    })?;
+    startup_log(&data, "inicio", began);
+    let backend = Backend::start(&data).map_err(|_| {
+        startup_log(&data,"error-proceso",began);
+        "No se pudo iniciar el servicio. Comprueba que la instalación está completa y que Windows permite abrirla."
+    })?;
+    startup_log(&data, "proceso", began);
+    let result = backend.call_with_timeout("bootstrap".into(), json!({}), Duration::from_secs(120));
+    let reply=result.map_err(|_| {
+        if began.elapsed() >= Duration::from_secs(120) {
+            startup_log(&data,"tiempo-agotado",began);
+            "El inicio ha tardado más de dos minutos. Espera a que termine de cargar Windows y vuelve a intentarlo."
+        } else {
+            startup_log(&data,"error-servicio",began);
+            "El servicio local se ha detenido durante el inicio. Comprueba el espacio disponible y vuelve a intentarlo."
+        }
+    })?;
+    if reply["ok"] != true {
+        startup_log(&data, "error-datos", began);
+        return Err("No se han podido leer los datos del taller. Conserva la carpeta de datos y pide ayuda antes de restaurar una copia.".into());
+    }
+    if reply["result"]["version"] != env!("CARGO_PKG_VERSION") {
+        startup_log(&data, "version", began);
         return Err("La versión del servicio no coincide con la aplicación. Reinstala el paquete completo sin borrar tus datos.".into());
     }
-    Ok(backend)
+    startup_log(&data, "listo", began);
+    Ok((backend, reply))
+}
+
+fn bootstrap(app: &tauri::AppHandle) -> Result<Value, String> {
+    let state = app.state::<DesktopState>();
+    let _guard = state
+        .startup
+        .lock()
+        .map_err(|_| "No se ha podido completar el inicio.")?;
+    if state.closing.load(Ordering::SeqCst) {
+        return Err("La aplicación se está cerrando.".into());
+    }
+    if app.try_state::<RwLock<Backend>>().is_some() {
+        return active_backend(app)?.call("bootstrap".into(), json!({}));
+    }
+    let (backend, reply) = start_backend(app)?;
+    if !app.manage(RwLock::new(backend)) {
+        return Err("Ya hay un servicio en ejecución.".into());
+    }
+    start_reminders(app.clone());
+    Ok(reply)
 }
 
 #[tauri::command]
@@ -78,6 +153,13 @@ async fn rpc(
         return Err("Usa Salir en el icono de la bandeja para cerrar de forma segura.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
+        if action == "bootstrap"
+            && params
+                .as_ref()
+                .is_none_or(|p| p.as_object().is_some_and(|o| o.is_empty()))
+        {
+            return bootstrap(&app);
+        }
         active_backend(&app)?.call(action, params.unwrap_or_else(|| json!({})))
     })
     .await
@@ -302,12 +384,22 @@ fn request_exit(app: &tauri::AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        match app
-            .state::<RwLock<Backend>>()
-            .read()
+        // If Salir races the first launch, wait for that worker off the UI thread.
+        let state = app.state::<DesktopState>();
+        let result = state
+            .startup
+            .lock()
             .map_err(|_| "No se puede acceder al servicio.".to_owned())
-            .and_then(|backend| backend.shutdown())
-        {
+            .and_then(|_guard| {
+                let Some(slot) = app.try_state::<RwLock<Backend>>() else {
+                    return Ok(());
+                };
+                let backend = slot
+                    .read()
+                    .map_err(|_| "No se puede acceder al servicio.".to_owned())?;
+                backend.shutdown()
+            });
+        match result {
             Ok(()) => {
                 app.state::<DesktopState>()
                     .stopped
@@ -452,7 +544,6 @@ fn main() {
             .manage(DesktopState::default()),
     )
     .setup(|app| {
-        app.manage(RwLock::new(start_backend(app.handle())?));
         let open = MenuItem::with_id(app, "open", "Abrir Talleres El Cáñamo", true, None::<&str>)?;
         let quit = MenuItem::with_id(app, "quit", "Salir y guardar copia", true, None::<&str>)?;
         let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -488,7 +579,6 @@ fn main() {
                 window.hide()?;
             }
         }
-        start_reminders(app.handle().clone());
         Ok(())
     })
     .on_window_event(|window, event| {

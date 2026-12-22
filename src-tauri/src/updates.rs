@@ -181,7 +181,7 @@ mod windows {
         );
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let slot = app.state::<RwLock<Backend>>();
+            let slot = app.try_state::<RwLock<Backend>>().ok_or(BUSY)?;
             let mut backend = slot.try_write().map_err(|_| BUSY)?;
             let state = app.state::<DesktopState>();
             ensure_clean(&state)?;
@@ -192,7 +192,7 @@ mod windows {
                 update.install(&bytes).map_err(|_| "Windows no pudo iniciar el instalador. Puedes seguir usando la versión actual.".to_owned())
             })();
             if result.is_err() && !backend.is_running() {
-                *backend = start_backend(&app).map_err(|_| "No se pudo actualizar ni reabrir el servicio. Cierra y vuelve a abrir la aplicación.")?;
+                *backend = start_backend(&app).map(|(service, _)| service).map_err(|_| "No se pudo actualizar ni reabrir el servicio. Cierra y vuelve a abrir la aplicación.")?;
             }
             result
         }).await.map_err(|_| "No se pudo finalizar la instalación. Vuelve a abrir la aplicación.".to_owned())?

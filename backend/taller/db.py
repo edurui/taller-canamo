@@ -167,6 +167,9 @@ class Database:
                     conn.backup(backup)
                 finally:
                     backup.close()
+            # Extra cache is scoped to this short-lived connection. Limit
+            # random index reads during integrity_check on mechanical disks.
+            conn.execute("PRAGMA cache_size=-8192")
             self.migration_result = migrate_connection(conn)
         finally:
             conn.close()

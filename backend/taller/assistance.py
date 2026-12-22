@@ -15,7 +15,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .documents import _DOCUMENT_ROWS
 from .db import uid
@@ -445,6 +444,8 @@ class Assistance:
         }
 
     def extract(self, content, name="documento.png"):
+        from PIL import Image, ImageOps, UnidentifiedImageError
+
         self._enabled()
         raw = _decode(content)
         try:

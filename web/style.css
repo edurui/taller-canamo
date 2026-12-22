@@ -5568,3 +5568,29 @@ th[aria-sort='descending'] {
   font-variant-numeric: tabular-nums;
   margin-block: 4px 16px;
 }
+
+.startup-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 32rem;
+  padding: 18px 22px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.startup-status .spinner {
+  flex: none;
+}
+.splash p {
+  color: var(--muted);
+}
+.light-motion *,
+.light-motion *::after,
+.light-motion *::before {
+  transition: none !important;
+  animation: none !important;
+  backdrop-filter: none !important;
+  scroll-behavior: auto !important;
+}

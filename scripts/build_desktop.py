@@ -106,7 +106,7 @@ def build_sidecar(target, release_policy):
         "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onefile",
+        "--onedir" if sys.platform == "win32" else "--onefile",
         "--console",
         "--name",
         name,
@@ -151,7 +151,7 @@ def build_sidecar(target, release_policy):
         str(ROOT / "scripts" / "sidecar_entry.py"),
     ]
     run(command)
-    executable = output / (name + (".exe" if sys.platform == "win32" else ""))
+    executable = output / name / (name + ".exe") if sys.platform == "win32" else output / name
     verify(
         [str(executable)],
         ROOT / "reports" / "sidecar-functional.json",
@@ -161,7 +161,25 @@ def build_sidecar(target, release_policy):
             "sha256": sha256(release_policy),
         },
     )
+    if sys.platform == "win32":
+        # Tauri strips the target triple. The bootloader locates _internal
+        # relative to its installed executable, never in the user's data directory.
+        executable = Path(shutil.copy2(executable, output / executable.name))
     return executable
+
+
+def runtime_files(folder):
+    if not folder.is_dir():
+        raise SystemExit("Faltan los recursos del servicio instalado.")
+    files = {}
+    for entry in folder.rglob("*"):
+        if entry.is_symlink():
+            raise SystemExit("No se permiten enlaces en el servicio de Windows.")
+        if entry.is_file():
+            files[entry.relative_to(folder).as_posix()] = sha256(entry)
+    if not files:
+        raise SystemExit("El servicio no contiene sus dependencias.")
+    return files
 
 
 def main():
@@ -268,7 +286,20 @@ def main():
             path: (path.stat().st_mtime_ns, path.stat().st_size)
             for path in installer_directory.glob("*-setup.exe")
         }
-        run([npm, "run", "tauri", "--", "build", "--", "--locked"])
+        runtime = executable.with_suffix("") / "_internal"
+        inventory = runtime_files(runtime)
+        resource = runtime.relative_to(ROOT / "src-tauri").as_posix()
+        # A directory mapping (not a glob) preserves the Java, OCR and licence trees.
+        overrides = ROOT / "reports" / "windows-resources.json"
+        overrides.parent.mkdir(parents=True, exist_ok=True)
+        overrides.write_text(
+            json.dumps({"bundle": {"resources": {resource + "/": "_internal/"}}}),
+            encoding="utf-8",
+        )
+        run([npm, "run", "tauri", "--", "build", "--config", str(overrides), "--", "--locked"])
+        if inventory != runtime_files(ROOT / "src-tauri/target/release/_internal"):
+            raise SystemExit("Los recursos preparados no coinciden con el servicio verificado.")
+        (ROOT / "reports/windows-runtime.json").write_text(json.dumps(inventory), encoding="utf-8")
         # Diagnose the staged app, including the sidecar filename Tauri removed
         # the target triple from, before accepting the NSIS artifact.
         diagnostic_report = ROOT / "reports" / "windows-staged-sidecar.json"

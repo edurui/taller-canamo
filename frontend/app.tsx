@@ -34,14 +34,14 @@ import { ReportsPage } from './reports.js';
 import { useDesktopUpdates, UpdateBanner, UpdateDialog } from './updates.js';
 import { SettingsPage, BrandLogo } from './settings.js';
 
-function HomePage({ config, navigate, newCustomer, refresh, notify }: Row) {
+function HomePage({ config, navigate, newCustomer, refresh, notify, initialDashboard }: Row) {
   const [tick, setTick] = useState(0),
     [busy, setBusy] = useState(false),
     [demoConfirm, setDemoConfirm] = useState(false);
   const [data, loading, error] = useLoad<Row>(
     'dashboard',
     {},
-    {
+    initialDashboard ?? {
       customers: 0,
       drafts: 0,
       active_orders: 0,
@@ -51,6 +51,7 @@ function HomePage({ config, navigate, newCustomer, refresh, notify }: Row) {
       low_stock: 0,
     },
     tick,
+    !initialDashboard || tick > 0,
   );
   const invoices = useListSort<Row>(data.recent_invoices, {
     customer: (row) => row.customer_name?.trim() || row.current_customer_name,
@@ -501,6 +502,35 @@ function Notifications({ items, onClose, refresh, navigate, deliveryError }: Row
     </Modal>
   );
 }
+// Only skip cosmetic effects on modest machines. Keyboard and focus behavior stay the same.
+const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+if (
+  (memory && memory <= 4) ||
+  (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)
+)
+  document.documentElement.classList.add('light-motion');
+
+function Starting() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const hint = window.setTimeout(() => setSlow(true), 5000);
+    return () => window.clearTimeout(hint);
+  }, []);
+  return (
+    <main className="splash">
+      <BrandLogo />
+      <h1>Talleres El Cáñamo</h1>
+      <div role="status" className="startup-status">
+        <span className="spinner" aria-hidden="true" />
+        {slow
+          ? 'Seguimos preparando el taller. Puedes dejar esta ventana abierta mientras esperas.'
+          : 'Abriendo tus datos…'}
+      </div>
+      {slow && <p>No hace falta volver a abrir el programa.</p>}
+    </main>
+  );
+}
+
 function App() {
   const [boot, setBoot] = useState<Row | null>(null),
     [fatal, setFatal] = useState(''),
@@ -515,6 +545,8 @@ function App() {
     [alerts, setAlerts] = useState<Row[]>([]),
     [alertsError, setAlertsError] = useState(''),
     [showAlerts, setShowAlerts] = useState(false);
+  const firstRoute = useRef(route.key);
+  const [attempt, retry] = useState(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
     seen = useRef(new Map<string, Row>()),
     loadingAlerts = useRef(false);
@@ -548,8 +580,18 @@ function App() {
     return result;
   }
   useEffect(() => {
-    refresh().catch((e) => setFatal(e.message));
-  }, []);
+    let current = true;
+    api('bootstrap')
+      .then((result) => {
+        if (current) setBoot(result);
+      })
+      .catch((e) => {
+        if (current) setFatal(e.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [attempt]);
   function navigate(page: string, params: Row = {}) {
     if (updates.open) return;
     const next = { page, ...params, key: uuid() };
@@ -699,25 +741,27 @@ function App() {
   }, [cfg?.agenda.desktop_notifications, cfg?.agenda.sound, updates.open]);
   if (fatal)
     return (
-      <div className="fatal">
+      <main className="fatal" role="main">
         <BrandLogo />
         <h1>No se puede abrir el servicio local</h1>
-        <p>{fatal}</p>
-        <p>
-          Inicia ABRIR-PREVISUALIZACION.cmd o revisa que el servicio de escritorio est&eacute;
-          activo.
-        </p>
-        <Button onClick={() => location.reload()}>Volver a intentar</Button>
-      </div>
+        <p role="alert">{fatal}</p>
+        <Button
+          onClick={() => {
+            setFatal('');
+            retry((n) => n + 1);
+          }}
+        >
+          Volver a intentar
+        </Button>
+        {native() && (
+          <p>
+            Si vuelve a fallar, pide ayuda antes de reinstalar o restaurar una copia. El archivo
+            inicio.log de la carpeta de datos recoge los tiempos de arranque.
+          </p>
+        )}
+      </main>
     );
-  if (!boot || !cfg)
-    return (
-      <div className="splash">
-        <BrandLogo />
-        <h1>Talleres El Ca&ntilde;amo</h1>
-        <Loading />
-      </div>
-    );
+  if (!boot || !cfg) return <Starting />;
   const shared = {
     config: cfg,
     productionReleased: boot.production_released === true,
@@ -746,7 +790,13 @@ function App() {
   };
   let content: any;
   if (route.page === 'home')
-    content = <HomePage {...shared} newCustomer={() => setCustomerModal(true)} />;
+    content = (
+      <HomePage
+        {...shared}
+        initialDashboard={route.key === firstRoute.current ? boot.dashboard : undefined}
+        newCustomer={() => setCustomerModal(true)}
+      />
+    );
   else if (route.page === 'customers') content = <CustomersPage {...shared} />;
   else if (route.page === 'customer') content = <CustomerPage {...shared} {...route} />;
   else if (route.page === 'documents') content = <DocumentsPage {...shared} kind={route.kind} />;

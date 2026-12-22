@@ -17,6 +17,17 @@ class Catalogue:
     def _revision(row):
         return hashlib.sha256(dumps(dict(row)).encode()).hexdigest()
 
+    def low_stock_count(self):
+        # Stock is stored as decimal text. Avoid lossy floating point casts,
+        # supplier joins, product sorting and revision hashing on the dashboard.
+        with self.db.read() as conn:
+            return sum(
+                Decimal(stock) <= Decimal(minimum)
+                for stock, minimum in conn.execute(
+                    "SELECT stock,min_stock FROM products WHERE archived=0 AND track_stock=1"
+                )
+            )
+
     def products(self, include_archived=False):
         with self.db.read() as conn:
             result = [

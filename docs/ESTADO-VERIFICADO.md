@@ -1,4 +1,22 @@
-# Estado verificado · 16 de diciembre de 2026
+# Estado verificado · 22 de diciembre de 2026
+
+## Candidato de arranque 0.9.3
+
+Se mantienen el identificador de instalación, el esquema SQLite v9, la
+numeración, la recuperación y los controles fiscales. La interfaz reutiliza la
+primera respuesta del servicio y Home limita la consulta inicial a cinco facturas.
+La lectura ordinaria del esquema conserva las verificaciones de integridad y
+relaciones sin reservar un escritor para una migración innecesaria.
+Se comprobó localmente el mismo contenido del panel comparando ambas versiones
+sobre una instantánea en memoria de solo lectura. Las mediciones de Windows y
+la publicación se consultan en [Actions](https://github.com/edurui/taller-canamo/actions).
+La comprobación física del arranque en frío en el equipo antiguo sigue pendiente.
+
+El 16/12 se preparó la copia cifrada de consulta actualizada y se ensayó la
+restauración. El usuario confirmó la apertura de la última factura en Windows.
+La consulta de otro día requiere conciliar los cambios posteriores de Access.
+Ver [arranque y validación](BUILD-WINDOWS.md) y [actualización](ACTUALIZACIONES.md).
+Los apartados del 16/12 y anteriores reflejan sus fechas respectivas.
 
 ## Actualizaciones firmadas desde 0.9.2
 

@@ -4,6 +4,33 @@ Para publicar, seguir [Actualizaciones](ACTUALIZACIONES.md). La comprobación de
 `pre` y la publicación desde `main` son automáticas. Los lanzamientos manuales
 siguen disponibles para diagnosticar sin publicar.
 
+## Arranque y validación de Windows desde 0.9.3
+
+El instalador sigue siendo un EXE. PyInstaller crea el servicio para Windows con
+`--onedir` y Tauri instala también la carpeta `_internal`. Conservar la carpeta
+completa. La orden de construcción añade al empaquetado el mapa de recursos
+generado por `scripts/build_desktop.py`. Verificar los hashes del servicio y de
+todos los recursos al preparar el paquete y de nuevo al instalar en la cuenta
+desechable. La verificación compara `reports/windows-runtime.json` con los
+archivos instalados antes de ejecutar el diagnóstico. El servicio tiene un
+presupuesto de 10 segundos por apertura en ese diagnóstico de Windows.
+
+La primera petición de la interfaz inicia el servicio en un hilo de trabajo.
+Si el servicio tarda, la ventana sigue disponible mientras espera hasta 120 s.
+Un fallo al arrancar permite volver a intentarlo. El archivo local
+`%LOCALAPPDATA%\es.tallereselcanamo.desktop.dev\inicio.log` registra el instante
+en segundos Unix, la versión, la fase y los milisegundos desde el inicio del servicio.
+Los códigos distinguen inicio, creación del proceso, datos, versión, espera agotada
+y servicio listo. El registro se limita a unos 32 KiB. No contiene rutas,
+facturas ni mensajes de error del sistema.
+
+En una publicación, el trabajo independiente `upgrade` compara el candidato
+con los hashes probados y obtiene la versión previa firmada. Instala y actualiza
+en otra cuenta desechable, mantiene SQLite ocupado seis segundos, comprueba
+que la ventana responde a mensajes de Windows y vuelve a comprobar los datos
+sintéticos después de un cierre interrumpido. Publicar requiere superar este trabajo.
+Si falla únicamente la descarga o el ensayo, reintentar el trabajo fallido.
+
 ## Repetir solo la comprobación pendiente · 16/12/2026
 
 Si solo se actualiza el MDB, usar [el ensayo local](VISITA-TALLER.md). No hace falta

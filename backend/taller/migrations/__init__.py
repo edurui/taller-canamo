@@ -53,8 +53,15 @@ def upgrade(conn, baseline_sql, *, migrations=None):
     # for dropping a UNIQUE constraint. FK validation still runs before commit.
     conn.execute("PRAGMA foreign_keys=OFF")
     try:
-        conn.execute("BEGIN EXCLUSIVE")
+        # A normal launch needs only a consistent read snapshot. Preserve both
+        # validation passes. Reserve an exclusive writer only for a real upgrade.
+        current = conn.execute("PRAGMA user_version").fetchone()[0] == target_version
+        conn.execute("BEGIN" if current else "BEGIN EXCLUSIVE")
         before = conn.execute("PRAGMA user_version").fetchone()[0]
+        if current and before != target_version:
+            raise RuntimeError(
+                "La versión cambió durante la apertura. Vuelve a abrir la aplicación."
+            )
         if before > target_version or before < 0:
             raise RuntimeError("La base de datos pertenece a una versión más reciente.")
         if before == 0:
@@ -67,8 +74,13 @@ def upgrade(conn, baseline_sql, *, migrations=None):
                 )
             execute_statements(conn, baseline_sql)
             conn.execute("PRAGMA user_version=1")
-        conn.execute("""CREATE TABLE IF NOT EXISTS schema_migrations (
-            version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)""")
+        if not current:
+            conn.execute("""CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)""")
+        elif not conn.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='schema_migrations'"
+        ).fetchone():
+            raise RuntimeError("Falta evidencia de una migración aplicada; no se modifica la base.")
         applied = []
         for migration in migrations:
             checksum = hashlib.sha256(migration.SQL.encode("utf-8")).hexdigest()

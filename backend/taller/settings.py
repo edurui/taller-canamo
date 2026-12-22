@@ -4,7 +4,6 @@ import io
 import json
 import re
 from datetime import datetime
-from PIL import Image, ImageOps, UnidentifiedImageError
 from .db import uid, dumps
 from .errors import require, AppError
 from .validation import valid_iban, valid_tax_id, plate, TZ
@@ -298,6 +297,8 @@ class Settings:
             conn.execute("UPDATE settings SET data=? WHERE id=1", (dumps(config),))
 
     def logo(self, content=None):
+        from PIL import Image, ImageOps, UnidentifiedImageError
+
         if content:
             require(len(content) <= 7_000_000, "El logo debe pesar menos de 4 MB.")
             try:

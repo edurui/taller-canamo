@@ -289,11 +289,11 @@ class App:
             "pending_cents": pending,
             "refund_due_cents": refund,
             "unknown_payment_documents": unknown,
-            "recent_invoices": self.documents.list()["items"][:5],
+            "recent_invoices": self.documents.recent_invoices(),
             "today_events": self.agenda.list(
                 start.isoformat(), (start + timedelta(days=1)).isoformat()
             )[:6],
-            "low_stock": sum(p["low_stock"] for p in self.catalogue.products()),
+            "low_stock": self.catalogue.low_stock_count(),
         }
 
     def reports(self, start="", end=""):

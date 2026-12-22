@@ -186,6 +186,35 @@ class Documents:
         sort_by="",
         sort_direction="asc",
     ):
+        return self._page(
+            kind,
+            query,
+            customer_id,
+            vehicle_id,
+            status,
+            page,
+            review_state,
+            sort_by,
+            sort_direction,
+        )
+
+    def recent_invoices(self):
+        return self._page(recent=True)["items"]
+
+    def _page(
+        self,
+        kind="invoice",
+        query="",
+        customer_id=None,
+        vehicle_id=None,
+        status="",
+        page=0,
+        review_state="",
+        sort_by="",
+        sort_direction="asc",
+        *,
+        recent=False,
+    ):
         require(kind in ("invoice", "quote", "order"), "Tipo no admitido.")
         require(
             review_state in ("", "pending_review", "estimated", "verified"),
@@ -260,7 +289,32 @@ class Documents:
         with self.db.read() as conn:
             synchronize_defaults(conn)
             conn.create_function("normalized_plate", 1, plate, deterministic=True)
-            total = conn.execute("SELECT count(*)" + joins, params).fetchone()[0]
+            offset = max(0, int(page)) * 50
+            limit = 5 if recent else 50
+            if not any((query, customer_id, vehicle_id, status, review_state, sort_by)):
+                # Pick just the visible identifiers in date order before joining
+                # customers, parsing JSON or computing payment state. Same tie-breaks.
+                total = (
+                    None
+                    if recent
+                    else conn.execute(
+                        "SELECT count(*) FROM documents WHERE kind=? AND status!='import_reverted'",
+                        (kind,),
+                    ).fetchone()[0]
+                )
+                list_joins = (
+                    " FROM "
+                    + _DOCUMENT_ROWS
+                    + review_join
+                    + """
+                    WHERE d.id IN (SELECT id FROM documents INDEXED BY idx_docs_kind_date
+                        WHERE kind=? AND status!='import_reverted'
+                        ORDER BY issue_date DESC,created_at DESC,id DESC LIMIT ? OFFSET ?)"""
+                )
+                params = [kind, limit, offset]
+                offset = 0
+            else:
+                total = conn.execute("SELECT count(*)" + joins, params).fetchone()[0]
             rows = conn.execute(
                 "SELECT d.id,d.kind,d.status,d.issue_date,d.due_date,d.full_number,d.customer_id,d.vehicle_id,d.total_cents,d.base_cents,d.tax_cents,d.version,d.customer_name,d.current_customer_name,d.plate,"
                 + review_field
@@ -274,8 +328,8 @@ class Documents:
                 + list_joins
                 + " ORDER BY "
                 + ordering
-                + " LIMIT 50 OFFSET ?",
-                (*params, max(0, int(page)) * 50),
+                + " LIMIT ? OFFSET ?",
+                (*params, limit, offset),
             )
             return {
                 "items": [_historical_availability(dict(r)) for r in rows],

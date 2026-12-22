@@ -1,6 +1,10 @@
 """Upgrade actual NSIS installations and synthetic workshop data on a fresh Windows runner."""
 
+import ctypes
+from ctypes import wintypes
 import json
+import sqlite3
+import time
 import os
 from pathlib import Path
 import subprocess
@@ -33,6 +37,76 @@ def verify_draft(api, identifier):
     draft = api.call("documents.get", {"identifier": identifier})
     assert draft["status"] == "draft"
     assert draft["payload"]["lines"][0]["description"] == "Revisión sintética"
+
+
+def slow_start(installation, data):
+    """Only on the disposable runner. Hold a writer while the real window opens."""
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    user.IsWindowVisible.argtypes = [wintypes.HWND]
+    user.SendMessageTimeoutW.argtypes = [
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        wintypes.LPARAM,
+        wintypes.UINT,
+        wintypes.UINT,
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    user.EnumWindows.argtypes = [callback, wintypes.LPARAM]
+    windows = []
+
+    @callback
+    def capture(hwnd, _):
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if (
+            pid.value == child.pid
+            and user.IsWindowVisible(hwnd)
+            and user.GetWindowTextLengthW(hwnd)
+        ):
+            windows.append(hwnd)
+        return True
+
+    log = data / "inicio.log"
+    assert not log.exists()
+    conn = sqlite3.connect(data / "taller.sqlite3")
+    conn.execute("BEGIN IMMEDIATE")
+    began = time.monotonic()
+    child = subprocess.Popen([str(installation / "taller-canamo.exe")])
+    try:
+        while time.monotonic() - began < 30:
+            assert child.poll() is None
+            if log.is_file() and " proceso " in log.read_text(encoding="utf-8"):
+                user.EnumWindows(capture, 0)
+                if windows:
+                    break
+            time.sleep(0.1)
+        assert windows, "No se ha mostrado la ventana mientras SQLite está ocupado"
+        available = time.monotonic() - began
+        for _ in range(12):
+            result = ctypes.c_size_t()
+            assert user.SendMessageTimeoutW(windows[0], 0, 0, 0, 2, 1500, ctypes.byref(result)), (
+                "Ventana bloqueada al iniciar"
+            )
+            time.sleep(0.5)
+        assert " listo " not in log.read_text(encoding="utf-8")
+        conn.rollback()
+        deadline = time.monotonic() + 25
+        while " listo " not in log.read_text(encoding="utf-8"):
+            assert child.poll() is None and time.monotonic() < deadline, "El inicio no se recuperó"
+            time.sleep(0.1)
+        print(
+            f"Ventana y servicio en arranque a los {available:.2f} s. Respondió a 12 mensajes durante 6 s de bloqueo y terminó de abrir."
+        )
+    finally:
+        conn.close()
+        # Simulate an interrupted session only on synthetic data. The job
+        # object must release the service and allow the next clean start.
+        child.terminate()
+        child.wait(timeout=15)
 
 
 def main():
@@ -72,6 +146,8 @@ def main():
             assert api.call("app.prepare_update") == {"ready": True}
         assert rows(data) == initial
         assert list((data / "backups").glob("pre-update-*.canamo"))
+        if tuple(map(int, versions["next"].split("."))) >= (0, 9, 3):
+            slow_start(installation, data)
         with service(binary, data) as api:
             verify_draft(api, identifier)
         assert rows(data) == initial

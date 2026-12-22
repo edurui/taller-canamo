@@ -3,7 +3,11 @@ import { createPortal } from 'react-dom';
 
 const ExitContext = React.createContext(false);
 export const useClosing = () => React.useContext(ExitContext);
-const duration = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 140);
+const duration = () =>
+  document.documentElement.classList.contains('light-motion') ||
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? 0
+    : 140;
 
 /** Keep the last rendered dialog alive just long enough to animate its exit. */
 export function Presence({ children }: { children: React.ReactNode }) {

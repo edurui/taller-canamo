@@ -507,3 +507,32 @@ def test_rpc_rejects_unknown_or_non_string_sorting_before_queries(app, action, p
         app.dispatch(action, {**params, **sorting})
     with app.db.read() as conn:
         assert conn.execute("SELECT count(*) FROM customers").fetchone()[0] == 0
+
+
+def test_startup_recent_invoices_are_exact_even_across_page_boundaries(app, customer):
+    documents(app, customer, 120)
+    with app.db.read() as conn:
+        expected = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM documents WHERE kind='invoice' AND status!='import_reverted' ORDER BY issue_date DESC,created_at DESC,id DESC"
+            )
+        ]
+    actual = pages(app.documents.list)
+    assert [r["id"] for r in actual] == expected
+    assert app.dashboard()["recent_invoices"] == actual[:5]
+    assert app.documents.list(page=3)["items"] == []
+    with pytest.raises(AppError):
+        app.dispatch("documents.list", {"recent": True})
+
+
+def test_current_schema_is_validated_without_requiring_exclusive_migration(app):
+    from taller.db import migrate_connection
+
+    with app.db.read() as conn:
+        conn.execute("PRAGMA query_only=ON")
+        sql = []
+        conn.set_trace_callback(sql.append)
+        assert migrate_connection(conn)["applied"] == []
+        assert "BEGIN EXCLUSIVE" not in sql
+        assert {"PRAGMA integrity_check", "PRAGMA foreign_key_check"} <= set(sql)

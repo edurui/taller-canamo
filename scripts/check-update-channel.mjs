@@ -1,6 +1,6 @@
 // Download exactly the public Windows updates. Never run files before signature verification.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { checkVersion, verifySignature, wantsBuild } from './windows-release.mjs';
@@ -45,7 +45,17 @@ if (previous) {
 } else {
   assert.equal(version, '0.9.2', 'Falta la versión anterior publicada.');
 }
-await download(version, 'next');
+if (process.argv[2] === '--candidate') {
+  assert(previous, 'La primera publicación requiere aprobación independiente.');
+  // windows-release stage already matched this exact NSIS file to the build
+  // manifest and installed UI evidence from the current workflow run.
+  copyFileSync(
+    join('release-files', 'Taller-Canamo-' + version + '-Windows-x64.exe'),
+    join(directory, 'next.exe'),
+  );
+} else {
+  await download(version, 'next');
+}
 writeFileSync(
   join(directory, 'versions.json'),
   JSON.stringify({ previous: previous?.slice(1) ?? '0.9.1', next: version }),
